@@ -2555,6 +2555,15 @@ void applyParityParams(LibRaw& raw, const DecodeOptions& options) {
     // the LibRaw instance is ever reused or partially re-initialized by a caller.
     p.half_size = options.halfSize ? 1 : 0;
 
+    // Highlight recovery (raw_file_processor._postprocess_params). Untouched at defaults.
+    const float recovery = std::clamp(options.highlightRecovery, 0.0f, 1.0f);
+    if (recovery > 0.0f) p.highlight = 5;  // rawpy HighlightMode.ReconstructDefault
+    if (recovery > 0.0f || options.exposureEv != 0.0f) {
+        p.exp_correc = 1;
+        p.exp_shift = std::clamp(std::exp2(options.exposureEv), 0.25f, 8.0f);
+        p.exp_preser = recovery;
+    }
+
     if (options.whiteBalance == WhiteBalanceMode::AsShot) {
         p.use_camera_wb = 1;
     } else {

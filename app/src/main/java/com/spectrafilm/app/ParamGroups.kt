@@ -95,8 +95,8 @@ data class ProfileUiParams(
 data class InputUiParams(
     val inputColorSpace: String = "ProPhoto RGB",
     val inputCctfDecoding: Boolean = false,
-    val spectralUpsampling: Rgb2Raw = Rgb2Raw.HANATOS2025,
-    val adaptationWindow: Boolean = true,
+    val spectralUpsampling: Rgb2Raw = Rgb2Raw.ARCTIC2026BETA04,
+    val adaptationWindow: Boolean = false,
     val adaptationSurface: Boolean = false,
     val spectralGaussianBlur: Float = 0f,
     val filterUv: Triple<Float, Float, Float> = Triple(0f, 410f, 8f),
@@ -115,6 +115,8 @@ data class RawImportUiParams(
     val rawTint: Float = 1f,
     val rawHotPixels: Boolean = false,
     val rawChromaNoise: Float = 0f,
+    val rawHighlightRecovery: Float = 0f,
+    val rawExposureEv: Float = 0f,
 )
 
 @Immutable
@@ -126,13 +128,14 @@ data class LookUiParams(
     val saturation: Float = 0f,
     val vibrance: Float = 0f,
     val gamutCompress: Float = 0f,
+    val selectiveColor: SelectiveColor = SelectiveColor.NONE,
     val localAdjustments: List<LocalAdjustment> = emptyList(),
 )
 
 @Immutable
 data class CameraUiParams(
     val exposureCompensationEv: Float = 0f,
-    val autoExposure: Boolean = true,
+    val autoExposure: Boolean = false,  // on, it re-meters the decoded RAW and cancels RAW EV
     val autoExposureMethod: String = "center_weighted",
     val filmFormatMm: Float = 35f,
     val cameraLensBlurUm: Float = 0f,

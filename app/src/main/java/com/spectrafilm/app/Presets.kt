@@ -380,6 +380,8 @@ object Presets {
             put("tint", s.rawTint.toDouble())
             put("hotPixels", s.rawHotPixels)
             put("chromaNoise", s.rawChromaNoise.toDouble())
+            put("highlightRecovery", s.rawHighlightRecovery.toDouble())
+            put("exposureEv", s.rawExposureEv.toDouble())
         })
 
         put("creativeWb", JSONObject().apply {
@@ -393,6 +395,7 @@ object Presets {
             put("saturation", s.saturation.toDouble())
             put("vibrance", s.vibrance.toDouble())
             put("gamutCompress", s.gamutCompress.toDouble())
+            put("selectiveColor", JSONArray(s.selectiveColor.toList().map { it.toDouble() }))
         })
 
         put("masks", MaskJson.toJson(s.localAdjustments))
@@ -620,6 +623,8 @@ object Presets {
             s.rawTint = r.f("tint", s.rawTint)
             s.rawHotPixels = r.optBoolean("hotPixels", s.rawHotPixels)
             s.rawChromaNoise = r.f("chromaNoise", s.rawChromaNoise).coerceIn(0f, 100f)
+            s.rawHighlightRecovery = r.f("highlightRecovery", s.rawHighlightRecovery).coerceIn(0f, 1f)
+            s.rawExposureEv = r.f("exposureEv", s.rawExposureEv).coerceIn(-2f, 3f)
         }
 
         o.optJSONObject("creativeWb")?.let { c ->
@@ -633,6 +638,9 @@ object Presets {
             s.saturation = g.f("saturation", s.saturation)
             s.vibrance = g.f("vibrance", s.vibrance)
             s.gamutCompress = g.f("gamutCompress", s.gamutCompress)
+            g.optJSONArray("selectiveColor")?.let { a ->
+                SelectiveColor.fromList(List(a.length()) { a.optDouble(it, 0.0).toFloat() })
+            }?.let { s.selectiveColor = it }
         }
 
         o.opt("masks")?.takeUnless { it === JSONObject.NULL }?.let {

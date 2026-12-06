@@ -248,6 +248,10 @@ class AppSettings private constructor(
         get() = store[KEY_FULL_SCREEN] ?: true
         set(v) { store.edit { it[KEY_FULL_SCREEN] = v } }
 
+    override var showAllTools: Boolean
+        get() = store[KEY_SHOW_ALL_TOOLS] ?: false
+        set(v) { store.edit { it[KEY_SHOW_ALL_TOOLS] = v } }
+
     override var defaultOutputColorSpace: ColorSpace
         get() = runCatching { ColorSpace.valueOf(store[KEY_OUTPUT_CS] ?: ColorSpace.SRGB.name) }
             .getOrDefault(ColorSpace.SRGB)
@@ -374,6 +378,7 @@ class AppSettings private constructor(
         // New in DataStore only, like KEY_EXPORT_BORDER: not in MIGRATED_KEYS.
         private val KEY_EXPORT_FRAME = stringPreferencesKey("export_frame")
         private val KEY_FULL_SCREEN = booleanPreferencesKey("full_screen_editing")
+        private val KEY_SHOW_ALL_TOOLS = booleanPreferencesKey("show_all_tools")
         // New in DataStore only, like KEY_EXPORT_BORDER: not in MIGRATED_KEYS.
         private val KEY_ASKED_NOTIFICATIONS = booleanPreferencesKey("asked_notification_permission")
 

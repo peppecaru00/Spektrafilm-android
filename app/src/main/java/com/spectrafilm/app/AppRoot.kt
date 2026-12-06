@@ -49,7 +49,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-internal enum class Screen { EDITOR, SETTINGS, ABOUT, HOWTO, CURVES_FILM, CURVES_PRINT, DIAGNOSTICS, LIBRARY }
+internal enum class Screen { EDITOR, SETTINGS, ABOUT, HOWTO, CURVES_FILM, CURVES_PRINT, DIAGNOSTICS, LIBRARY, CAMERA }
 
 private data class EditorStartupRead(
     val session: EditorSessionReadResult,
@@ -444,6 +444,7 @@ internal fun AppRoot(
                 Screen.ABOUT -> AboutRoute
                 Screen.HOWTO -> HowToRoute
                 Screen.LIBRARY -> LibraryRoute
+                Screen.CAMERA -> CameraRoute
                 Screen.CURVES_FILM -> lastFilmCurves
                 Screen.CURVES_PRINT -> lastPrintCurves
             }
@@ -546,6 +547,9 @@ internal fun AppRoot(
                         // Full screen editing: system bars hide while the editor is on top
                         // and come back on any other screen.
                         ImmersiveSystemBars(enabled = settingsUi.fullScreenEditing)
+                        CompositionLocalProvider(
+                            LocalToolVisibility provides ToolVisibility(showAll = settingsUi.showAllTools),
+                        ) {
                         EditorScreen(
                             dispatchers = dispatchers,
                             editorVm = editorVm,
@@ -574,6 +578,7 @@ internal fun AppRoot(
                             onOpenSettings = { push(SettingsRoute) },
                             onOpenAbout = { push(AboutRoute) },
                             onOpenLibrary = { push(LibraryRoute) },
+                            onOpenCamera = { push(CameraRoute) },
                             onProfileGroups = { f, p -> settingsFilmGroups = f; settingsPrintGroups = p },
                             onOpenFilmCurves = { id, name ->
                                 FilmCurvesRoute(id, name).let { lastFilmCurves = it; push(it) }
@@ -583,6 +588,7 @@ internal fun AppRoot(
                             },
                             onSettingsAction = onSettingsAction,
                         )
+                        }
                     }
                 }
                 entry<SettingsRoute> {
@@ -657,6 +663,16 @@ internal fun AppRoot(
                             // The same dispatch as a shared or picked file: the editor
                             // consumes it once it is the top entry again. Popping (not
                             // pushing) the editor keeps Back from reopening the Library.
+                            incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
+                            growIntoEditor = true
+                            popToEditor()
+                        },
+                    )
+                }
+                entry<CameraRoute> {
+                    CameraScreen(
+                        onBack = { pop() },
+                        onOpenShot = { uri ->
                             incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
                             growIntoEditor = true
                             popToEditor()

@@ -97,7 +97,7 @@ internal fun EditorWideLayout(
                 onDismiss = { onActiveCategoryChange(null) },
                 onResetCategory = resetActiveCategory,
                 width = sidePaneWidth,
-                tabs = if (editOpen) emptyList() else categoriesOf(sideCategory.stage),
+                tabs = if (editOpen) emptyList() else categoriesOf(sideCategory.stage).filter(LocalToolVisibility.current::shown),
                 dirty = dirty,
                 onSelectTab = { onActiveCategoryChange(it) },
                 sections = if (editOpen) editSections else emptyList(),
@@ -194,7 +194,8 @@ internal fun EditorNarrowLayout(
                     tall = panelTall,
                     onTallChange = onPanelTallChange,
                     fixedHeight = tabletopPanelHeight,
-                    tabs = if (editOpen) emptyList() else activeCategory?.let { categoriesOf(it.stage) }.orEmpty(),
+                    tabs = if (editOpen) emptyList() else activeCategory?.let { categoriesOf(it.stage) }.orEmpty()
+                        .filter(LocalToolVisibility.current::shown),
                     dirty = dirty,
                     onSelectTab = { onActiveCategoryChange(it) },
                     sections = if (editOpen) editSections else emptyList(),

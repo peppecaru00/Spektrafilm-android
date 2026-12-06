@@ -23,6 +23,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable internal data object LibraryRoute : NavKey
 
+@Serializable internal data object CameraRoute : NavKey
+
 @Serializable internal data class FilmCurvesRoute(val profileId: String, val displayName: String) : NavKey
 
 @Serializable internal data class PrintCurvesRoute(val profileId: String, val displayName: String) : NavKey
@@ -36,6 +38,7 @@ internal val NavKey.screen: Screen
         AboutRoute -> Screen.ABOUT
         HowToRoute -> Screen.HOWTO
         LibraryRoute -> Screen.LIBRARY
+        CameraRoute -> Screen.CAMERA
         is FilmCurvesRoute -> Screen.CURVES_FILM
         is PrintCurvesRoute -> Screen.CURVES_PRINT
         else -> error("unknown route $this")

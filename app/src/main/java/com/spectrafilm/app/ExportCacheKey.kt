@@ -59,6 +59,7 @@ internal object ExportCacheKey {
         val localAdjustments: List<com.spectrafilm.app.masks.LocalAdjustment>,
         /** Fingerprint of the skin field the skin masks were bound to; null when no mask needs one. */
         val skinField: String? = null,
+        val selectiveColor: SelectiveColor = SelectiveColor.NONE,
     )
 
     /**
@@ -97,6 +98,8 @@ internal object ExportCacheKey {
             line("grade.saturation", grade.saturation)
             line("grade.vibrance", grade.vibrance)
             line("grade.gamutCompress", grade.gamutCompress)
+            // Only when used, so every key minted before selective color is unchanged.
+            if (grade.selectiveColor.isActive) line("grade.selectiveColor", grade.selectiveColor.toList())
             line("grade.adjustments", grade.localAdjustments.size)
             grade.localAdjustments.forEachIndexed { index, adjustment ->
                 line("grade.adjustment.$index", adjustment.toString())

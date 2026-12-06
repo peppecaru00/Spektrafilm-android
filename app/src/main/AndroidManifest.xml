@@ -6,6 +6,8 @@
     <!-- The update check makes one bounded HTTPS request to GitHub's API; an accepted update
          downloads the release's APK from GitHub (docs/UPDATER_SECURITY.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- In-app update: hands the downloaded, signer-verified release APK to a PackageInstaller
          session. The user always confirms in the system installer; Android enforces signing-
          certificate continuity. Never used on a Play-installed copy (Play updates itself).

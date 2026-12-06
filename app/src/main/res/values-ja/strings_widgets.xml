@@ -28,17 +28,5 @@
     <string name="widget_numeric_entry_range_hint">%1$s〜%2$sの値を入力してください。</string>
     <string name="widget_numeric_entry_set">設定</string>
     <string name="widget_numeric_entry_cancel">キャンセル</string>
-    <string name="widget_ae_drag_handle">ドラッグハンドル</string>
-    <string name="widget_ae_dismiss_menu">測光メニューを閉じる</string>
-    <string name="widget_ae_metering_method">測光方式</string>
-    <string name="widget_ae_off_manual">オフ / マニュアル</string>
     <string name="widget_ae_description">自動露出</string>
-    <string name="widget_ae_state_on">オン、%1$s</string>
-    <string name="widget_ae_state_off">オフ、マニュアル露出</string>
-    <string name="widget_ae_choose_method">測光方式を選択</string>
-    <string name="widget_ae_turn_on">オンにして測光方式を選択</string>
-    <string name="widget_ae_tooltip">自動露出：タップで測光パターンを選択、上にスワイプで展開。オフのときは露出は完全にマニュアルです。</string>
-    <string name="widget_ae_button_on">"自動  ·  %1$s"</string>
-    <string name="widget_ae_button_off">自動</string>
-    <string name="widget_ae_manual_exposure">マニュアル露出</string>
 </resources>

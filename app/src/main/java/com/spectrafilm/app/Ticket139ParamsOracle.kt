@@ -33,6 +33,8 @@ internal object Ticket139ParamsOracle {
         "raw.tint",
         "raw.hotPixels",
         "raw.chromaNoise",
+        "raw.highlightRecovery",
+        "raw.exposureEv",
         "creativeWb.temp",
         "creativeWb.tint",
         "creativeWb.balanceToFilmStock",
@@ -40,6 +42,7 @@ internal object Ticket139ParamsOracle {
         "grade.saturation",
         "grade.vibrance",
         "grade.gamutCompress",
+        "grade.selectiveColor",
         "masks",
         "camera.exposureCompensationEv",
         "camera.autoExposure",
@@ -210,6 +213,8 @@ internal object Ticket139ParamsOracle {
         "raw.tint" to number("0.92"),
         "raw.hotPixels" to flag(true),
         "raw.chromaNoise" to number("12"),
+        "raw.highlightRecovery" to number("0.5"),
+        "raw.exposureEv" to number("-1"),
         "creativeWb.temp" to number("7"),
         "creativeWb.tint" to number("-4"),
         "creativeWb.balanceToFilmStock" to flag(true),
@@ -217,6 +222,7 @@ internal object Ticket139ParamsOracle {
         "grade.saturation" to number("6"),
         "grade.vibrance" to number("4"),
         "grade.gamutCompress" to number("3"),
+        "grade.selectiveColor" to json("[5,0,0,0,0,0,0,0,0,-10,0,0,0,0,0,0,0,0,0,0,0,15,0,0]"),
         "masks" to json(
             """
             {

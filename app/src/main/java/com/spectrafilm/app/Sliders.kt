@@ -7,6 +7,13 @@
  */
 package com.spectrafilm.app
 
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -88,17 +95,37 @@ fun EnhancedSlider(
     tooltip: String? = null,
     default: Float? = null,
     onValueChangeFinished: (() -> Unit)? = null,
+    /** Shows the value in other units than the slider's own (the camera's log-scale sliders). */
+    format: ((Float) -> String)? = null,
 ) {
     val view = LocalView.current
     val interaction = LocalSliderInteraction.current
     var editing by remember { mutableStateOf(false) }
-    val formatted = formatValue(value, decimals)
+    val formatted = format?.invoke(value) ?: formatValue(value, decimals)
     // Which detent zone the last drag frame was in, so the haptic tick fires on arrival only.
     val lastZone = remember { mutableStateOf(SliderZone.FREE) }
     val readoutEdit = rememberReadoutEdit(value, range, step, decimals, onValueChange, onValueChangeFinished)
-    Column(modifier.fillMaxWidth().multiTouchPeek(interaction.onMultiTouch)) {
+    var infoOpen by remember { mutableStateOf(false) }
+    val modified = isModifiedFromDefault(value, default, range, step)
+    val resetDefault = default?.takeIf { modified }
+    val reset: (() -> Unit)? = resetDefault?.let { dv ->
+        {
+            onValueChange(snap(dv, range, step))
+            onValueChangeFinished?.invoke()
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+    // A double tap anywhere on the slider (label, track or value) puts it back to its default.
+    // Stable handler reading the latest reset: the first tap of the pair moves the value (the
+    // track jumps), and a changing key would restart the detector between the two taps.
+    val latestReset = rememberUpdatedState(reset)
+    val doubleTapReset = remember { { latestReset.value?.invoke(); Unit } }
+    Column(modifier.fillMaxWidth().multiTouchPeek(interaction.onMultiTouch).doubleTapToReset(doubleTapReset)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+                if (tooltip != null) InfoButton(label, infoOpen) { infoOpen = !infoOpen }
+            }
             // The value pill is interactive (Lightroom-style): single-tap to type an exact
             // value, double-tap to reset to the parameter's neutral default. Typing works on
             // every slider; reset is offered only when a [default] is supplied and the value
@@ -106,15 +133,6 @@ fun EnhancedSlider(
             // TalkBack equivalent, so the reset is also exposed as a custom accessibility action.
             // Marking a changed parameter is what makes the double-tap reset discoverable:
             // the marker appears exactly when the reset exists, so the two are one affordance.
-            val modified = isModifiedFromDefault(value, default, range, step)
-            val resetDefault = default?.takeIf { modified }
-            val reset: (() -> Unit)? = resetDefault?.let { dv ->
-                {
-                    onValueChange(snap(dv, range, step))
-                    onValueChangeFinished?.invoke()
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
-            }
             val pillDescription = stringResource(
                 if (modified) {
                     R.string.widget_value_pill_description_modified
@@ -139,7 +157,7 @@ fun EnhancedSlider(
                         step = step,
                         onValueChange = {
                             onValueChange(it)
-                            interaction.onChange(SliderReadout(label, formatValue(it, decimals), readoutEdit(it)))
+                            interaction.onChange(SliderReadout(label, format?.invoke(it) ?: formatValue(it, decimals), readoutEdit(it)))
                         },
                         onSettled = {
                             onValueChangeFinished?.invoke()
@@ -153,7 +171,9 @@ fun EnhancedSlider(
                         onClickLabel = enterLabel,
                         role = Role.Button,
                         onClick = { editing = true },
-                        onDoubleClick = reset,
+                        // The Column's double-tap does the reset; this only keeps a double tap
+                        // from also opening the number dialog.
+                        onDoubleClick = if (reset != null) ({}) else null,
                     )
                     .semantics {
                         contentDescription = pillDescription
@@ -190,7 +210,7 @@ fun EnhancedSlider(
                 }
                 lastZone.value = zone
                 onValueChange(snapped)
-                interaction.onChange(SliderReadout(label, formatValue(snapped, decimals), readoutEdit(snapped)))
+                interaction.onChange(SliderReadout(label, format?.invoke(snapped) ?: formatValue(snapped, decimals), readoutEdit(snapped)))
             },
             onValueChangeFinished = {
                 onValueChangeFinished?.invoke()
@@ -223,13 +243,7 @@ fun EnhancedSlider(
                 .heightIn(min = 48.dp)
                 .sliderEndsGestureExclusion(endExclusionPx),
         )
-        if (tooltip != null) {
-            Text(
-                tooltip,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        if (tooltip != null) InfoText(tooltip, infoOpen)
         if (editing) {
             NumericEntryDialog(
                 label = label,
@@ -306,15 +320,13 @@ fun TripleSlider(
     ),
     default: Triple<Float, Float, Float>? = null,
 ) {
+    var infoOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        if (tooltip != null) {
-            Text(
-                tooltip,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (tooltip != null) InfoButton(label, infoOpen) { infoOpen = !infoOpen }
         }
+        if (tooltip != null) InfoText(tooltip, infoOpen)
         EnhancedSlider(componentLabels.first, value.first, range, step = step, decimals = decimals,
             default = default?.first, onValueChange = { onValueChange(value.copy(first = it)) })
         EnhancedSlider(componentLabels.second, value.second, range, step = step, decimals = decimals,
@@ -338,15 +350,13 @@ fun PairSlider(
         stringResource(R.string.widget_component_1) to stringResource(R.string.widget_component_2),
     default: Pair<Float, Float>? = null,
 ) {
+    var infoOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        if (tooltip != null) {
-            Text(
-                tooltip,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (tooltip != null) InfoButton(label, infoOpen) { infoOpen = !infoOpen }
         }
+        if (tooltip != null) InfoText(tooltip, infoOpen)
         EnhancedSlider(componentLabels.first, value.first, range, step = step, decimals = decimals,
             default = default?.first, onValueChange = { onValueChange(value.copy(first = it)) })
         EnhancedSlider(componentLabels.second, value.second, range, step = step, decimals = decimals,
@@ -749,3 +759,27 @@ internal fun rememberReadoutEdit(
         }
     }
 }
+
+/**
+ * Double tap -> [onReset], watched in the Initial pass without consuming anything, so it sees
+ * taps even over children that handle their own (the slider's track jumps on the first tap;
+ * the reset then lands it on the default). Two short, still taps close together count.
+ */
+internal fun Modifier.doubleTapToReset(onReset: (() -> Unit)?): Modifier =
+    if (onReset == null) this else pointerInput(onReset) {
+        val slop = viewConfiguration.touchSlop
+        suspend fun AwaitPointerEventScope.tap(): androidx.compose.ui.input.pointer.PointerInputChange? {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return null
+            return up.takeIf {
+                (it.position - down.position).getDistance() <= slop &&
+                    it.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+            }
+        }
+        awaitEachGesture {
+            val first = tap() ?: return@awaitEachGesture
+            val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { tap() }
+                ?: return@awaitEachGesture
+            if ((second.position - first.position).getDistance() <= slop * 4) onReset()
+        }
+    }

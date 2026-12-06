@@ -32,22 +32,28 @@ class CutoutBarPlanTest {
 
     @Test
     fun centredPunchHoleMovesCompareIntoMoreAndSizesThePill() {
-        val plan = planEditorBar(rowWidth, punchHole, px(48), px(106), wide = false, showPill = true)
+        val plan = planEditorBar(
+            rowWidth, punchHole, px(48), px(106), wide = false, showPill = true,
+            library = px(44), camera = px(40), undoRedo = px(70),
+        )
+        assertTrue("Camera stays beside Library with the Undo/Redo pair", plan.cameraInBar)
         assertFalse("Compare cannot fit beside a centred hole on a 411dp phone", plan.compareInBar)
         val pill = assertNotNullAnd(plan.pillMaxWidth)
         assertTrue("the icon-only pill fits", pill >= px(106))
         // The planned row really fits beside the hole with that pill.
-        val actions = listOf(px(48), px(48), pill, px(48))
-        assertTrue(placeBesideCutout(rowWidth, punchHole, listOf(px(48)), actions).fits)
+        val leading = listOf(px(44), px(40))
+        val actions = listOf(px(70), pill, px(48))
+        assertTrue(placeBesideCutout(rowWidth, punchHole, leading, actions).fits)
         // ...and one pixel more would not.
-        val wider = listOf(px(48), px(48), pill + 1, px(48))
-        assertFalse(placeBesideCutout(rowWidth, punchHole, listOf(px(48)), wider).fits)
+        val wider = listOf(px(70), pill + 1, px(48))
+        assertFalse(placeBesideCutout(rowWidth, punchHole, leading, wider).fits)
     }
 
     @Test
     fun withoutThePillCompareStays() {
-        val plan = planEditorBar(rowWidth, punchHole, px(48), px(106), wide = false, showPill = false)
+        val plan = planEditorBar(rowWidth, punchHole, px(48), px(106), wide = false, showPill = false, library = px(44), camera = px(40), undoRedo = px(70))
         assertTrue(plan.compareInBar)
+        assertTrue(plan.cameraInBar)
     }
 
     @Test

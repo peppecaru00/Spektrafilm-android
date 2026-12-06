@@ -110,6 +110,8 @@ internal object Ticket139Fixtures {
         rawTint = 0.92f
         rawHotPixels = true
         rawChromaNoise = 12f
+        rawHighlightRecovery = 0.5f
+        rawExposureEv = -1f
         creativeWbTemp = 7f
         creativeWbTint = -4f
         balanceToFilmStock = true
@@ -117,6 +119,7 @@ internal object Ticket139Fixtures {
         saturation = 6f
         vibrance = 4f
         gamutCompress = 3f
+        selectiveColor = SelectiveColor.NONE.withBand(0, h = 5f).withBand(1, s = -10f).withBand(5, l = 15f)
         localAdjustments = List(3) { index -> localAdjustment(index) }
 
         exposureCompensationEv = exposure

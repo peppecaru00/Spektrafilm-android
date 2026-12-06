@@ -321,6 +321,8 @@ private suspend fun exportBatchPhoto(
         filmProfile = state.filmProfile,
         rawHotPixels = state.rawHotPixels,
         rawChromaNoise = state.rawChromaNoise,
+        rawHighlightRecovery = state.rawHighlightRecovery,
+        rawExposureEv = state.rawExposureEv,
         straightenDegrees = state.straightenDegrees,
     )
     val srcExif = withContext(io) { readSourceExif(app, source.uri, keepGps = keepGps) }
@@ -359,6 +361,7 @@ private suspend fun exportBatchPhoto(
             -> {
                 val full = simResultToBitmapGraded(
                     res, cctf, state.saturation, state.vibrance, state.gamutCompress, adjustments,
+                    selectiveColor = state.selectiveColor,
                 )
                 bitmap = full
                 val photoEdge = longEdge?.let { edge ->
@@ -405,7 +408,7 @@ private suspend fun exportBatchPhoto(
                 res.acquireDataLease().use { lease ->
                     ColorGrade.applyInPlace(
                         lease.data, res.width, res.height, res.colorSpace,
-                        cctf, state.saturation, state.vibrance, state.gamutCompress,
+                        cctf, state.saturation, state.vibrance, state.gamutCompress, selectiveColor = state.selectiveColor,
                     )
                     if (adjustments.isNotEmpty()) {
                         MaskCompositor.applyInPlace(

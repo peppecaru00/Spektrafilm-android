@@ -239,7 +239,6 @@
     <string name="editor_input_cctf">CCTF-Dekodierung anwenden</string>
     <string name="editor_input_cctf_tooltip">Wendet die inverse CCTF-Übertragungsfunktion des Farbraums an</string>
     <string name="editor_wb_eyedropper">Pipette: auf einen Neutralton tippen, um den Weißabgleich zu setzen</string>
-    <string name="editor_input_gated_upsampling">MALLETT2019 ist noch nicht implementiert; beide Optionen rendern derzeit als HANATOS2025.</string>
     <string name="editor_input_spectral_upsampling">Spektrale Rekonstruktion</string>
     <string name="editor_input_adaptation_window">hanatos2025-Anpassungsfenster</string>
     <string name="editor_input_adaptation_window_tooltip">Wendet beim Rekonstruieren der Spektren das Bandpass-Anpassungsfenster von hanatos2025 an.</string>

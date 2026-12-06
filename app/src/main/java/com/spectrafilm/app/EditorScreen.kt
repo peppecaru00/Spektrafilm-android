@@ -8,6 +8,9 @@
  */
 package com.spectrafilm.app
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import androidx.activity.OnBackPressedDispatcher
 import android.content.pm.PackageManager
@@ -103,6 +106,7 @@ internal fun EditorScreen(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenCamera: () -> Unit,
     onProfileGroups: (List<DropdownGroup>, List<DropdownGroup>) -> Unit,
     onOpenFilmCurves: (id: String, name: String) -> Unit,
     onOpenPrintCurves: (id: String, name: String) -> Unit,
@@ -710,6 +714,7 @@ internal fun EditorScreen(
             recipeAccessState = recipeAccessState,
             statusState = statusState,
             offerPreviousEdit = { offerPreviousEdit() },
+            cameraLook = { CameraLookTag.read(ctx, sourceUri) },
         )
     }
 
@@ -1097,12 +1102,18 @@ internal fun EditorScreen(
         }
     }
     // Worded only while the Frame tab is open; the export words its own from the same facts.
-    val frameCaption = if (activeCategory == Category.FRAME) {
+    val frameCaption = if (activeCategory == Category.FRAME || toolUi.cropOpen) {
         rememberFrameCaption(exportOptions.frame, sourceUri, state.filmProfile)
     } else null
     // RAW cleanup acts inside the RAW decode, so it is only offered for a RAW.
     val isRawSource = sourceKind == SourceKind.RAW
-    fun toolShown(c: Category) = c != Category.RAW_CLEANUP || isRawSource
+    val toolVisibility = LocalToolVisibility.current.copy(isRaw = isRawSource)
+    fun toolShown(c: Category) = toolVisibility.shown(c)
+    // A tool hidden by the simplified editor (a restored session, or the toggle just turned
+    // off) must not stay open with no tab leading to it.
+    LaunchedEffect(activeCategory, toolVisibility) {
+        if (activeCategory?.let { toolVisibility.shown(it) } == false) activeCategory = null
+    }
     // One tool's controls, shared by every branch so the per-tool `when` below
     // is not duplicated.
     val toolContent: @Composable ColumnScope.(Category) -> Unit = { tool ->
@@ -1265,6 +1276,7 @@ internal fun EditorScreen(
     }
     // Editor window chrome: drop target, window-class decision, the top bar over the body,
     // and the full-screen layers above them (EditorFrame.kt).
+    CompositionLocalProvider(LocalToolVisibility provides toolVisibility) {
     EditorFrame(
         modalOverlayShown = modalOverlayShown,
         acceptDrop = acceptDrop,
@@ -1304,6 +1316,11 @@ internal fun EditorScreen(
                         rotation, sourceName, hasRecipe, recipeRepo,
                     )
                     onOpenLibrary()
+                },
+                onOpenCamera = {
+                    closeCrop()
+                    checkpointEditorSession()
+                    onOpenCamera()
                 },
                 onPhotoInfo = sourceUri?.let { { openPhotoInfo() } },
                 // The canvas tools that used to float on the photo (EditorPreviewRegion.kt).
@@ -1361,11 +1378,29 @@ internal fun EditorScreen(
                 previewRegion = previewRegion,
                 cropOpen = toolUi.cropOpen,
                 cropPanelContent = {
-                    CropPanelContent(
-                        draft = cropDraft,
-                        // Keep what was set so far: the rotated frame re-seeds from the recipe.
-                        onRotate = { commitCropDraft(); rotation = rotation.next() },
+                    // The Frame tab: crop and the film border, one at a time so the
+                    // floating panel keeps its height.
+                    var border by rememberSaveable { mutableStateOf(false) }
+                    ConnectedChoiceRow(
+                        options = listOf(
+                            false to stringResource(R.string.tool_crop_title),
+                            true to stringResource(R.string.editor_category_frame),
+                        ),
+                        selected = border,
+                        onSelect = { border = it },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                    if (border) {
+                        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                            toolContent(Category.FRAME)
+                        }
+                    } else {
+                        CropPanelContent(
+                            draft = cropDraft,
+                            // Keep what was set so far: the rotated frame re-seeds from the recipe.
+                            onRotate = { commitCropDraft(); rotation = rotation.next() },
+                        )
+                    }
                 },
             )
         },
@@ -1443,4 +1478,5 @@ internal fun EditorScreen(
             )
         },
     )
+    }
 }

@@ -135,6 +135,15 @@ internal fun SettingsScreen(
                         onCheckedChange = { onAction(SettingsAction.SetFullScreenEditing(it)) },
                     )
                 }
+                add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.screen_settings_show_all_tools),
+                        icon = MaterialSymbols.Tune,
+                        note = stringResource(R.string.screen_settings_show_all_tools_note),
+                        checked = state.showAllTools,
+                        onCheckedChange = { onAction(SettingsAction.SetShowAllTools(it)) },
+                    )
+                }
                 // Per-app language lives in the system (Android 13+); this row only opens it.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && appLanguageChoiceAvailable(ctx)) add {
                     NavRow(

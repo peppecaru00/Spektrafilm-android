@@ -104,6 +104,18 @@ NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut,
                              double in_gamut_knee_limit = 1.0,
                              double in_gamut_knee_power = 6.0);
 
+// Reflectance-family tc_lut (spectral_upsampling.py::compute_reflectance_tc_lut,
+// arctic2026beta04): relight the reflectance LUT by the film reference
+// illuminant, integrate against the (band-passed) film sensitivity, and
+// normalise per channel on the LUT's own D65 neutral. No window/surface/blur.
+// Optional input gamut compression is baked around the D65 white.
+NdArray build_reflectance_tc_lut(const Profile& film, const NdArray& reflectance_lut,
+                                 const double* illuminant,
+                                 const float* filter_uv = nullptr,
+                                 const float* filter_ir = nullptr,
+                                 InputGamutCompress input_gamut_compress =
+                                     InputGamutCompress::kOff);
+
 // expose(): rgb (npix,3, linear ProPhoto, double — the materialized pipeline
 // runs the image as float64; one-shot no-op-geometry renders instead use
 // expose_f32_gain below, which widens the caller's float32 frame per pixel

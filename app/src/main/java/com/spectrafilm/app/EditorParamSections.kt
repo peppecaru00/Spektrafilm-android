@@ -8,6 +8,9 @@
  */
 package com.spectrafilm.app
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,30 +52,39 @@ internal fun ButtonIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Spacer(Modifier.width(8.dp))
 }
 
+/** Film gauges and the long edge of their frame in mm (what film format means to the engine). */
+internal val FILM_FORMAT_PRESETS = listOf(
+    "8mm" to 4.5f, "Super 8" to 5.8f, "16mm" to 10.3f, "Super 16" to 12.5f, "Half frame" to 24f,
+    "35mm" to 35f, "6x6" to 56f, "6x7" to 70f, "6x9" to 84f, "4x5" to 127f,
+)
+
 @Composable
 internal fun InputSection(s: ParamsState, onEditCrop: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
     SectionCard(stringResource(R.string.editor_input_title), expanded, { expanded = it }) {
-        // Honesty: the engine's input space is fixed to linear ProPhoto RGB (the
-        // runtime InputColorSpace enum has a single value). RAW imports are decoded
-        // ACES2065-1 -> ProPhoto and photos are converted sRGB -> ProPhoto before the
-        // engine, so this selector is retained for presets/forward-compat but does not
-        // change the render. Other input spaces are the deferred input-gamut work.
-        GatedBlock(stringResource(R.string.editor_input_gated_colorspace)) {
-            Dropdown(stringResource(R.string.editor_input_color_space), s.inputColorSpace, INPUT_COLOR_SPACES, { it },
-                { s.inputColorSpace = it })
-        }
+        // The input colour space selector is gone: the engine input is always linear ProPhoto.
         SwitchRow(stringResource(R.string.editor_input_cctf), s.inputCctfDecoding, { s.inputCctfDecoding = it },
             stringResource(R.string.editor_input_cctf_tooltip))
-        // Honesty: the engine only implements HANATOS2025 (filming.expose always calls
-        // rgb_to_raw_hanatos2025); MALLETT2019 marshals but falls back, so the choice is inert.
+        // MALLETT2019 is not implemented by the engine (it would fall back to hanatos), so it is not offered.
         // Creative warmth/tint and the eyedropper used to be repeated here; they live in
         // White balance only now, one place per control.
         Divider()
-        GatedBlock(stringResource(R.string.editor_input_gated_upsampling)) {
-            Dropdown(stringResource(R.string.editor_input_spectral_upsampling), s.spectralUpsampling, Rgb2Raw.entries.toList(),
-                { it.name.lowercase() }, { s.spectralUpsampling = it })
-        }
+        Dropdown(stringResource(R.string.editor_input_spectral_upsampling), s.spectralUpsampling,
+            listOf(Rgb2Raw.HANATOS2025, Rgb2Raw.ARCTIC2026BETA04),
+            { it.name.lowercase() }, { s.spectralUpsampling = it })
+        val res = LocalContext.current.resources
+        Dropdown(
+            stringResource(R.string.editor_sim_input_gamut),
+            s.inputGamutCompress,
+            InputGamutCompress.entries.toList(),
+            {
+                when (it) {
+                    InputGamutCompress.OFF -> res.getString(R.string.editor_gamut_off)
+                    InputGamutCompress.XY -> res.getString(R.string.editor_gamut_spectral_locus)
+                }
+            },
+            { s.inputGamutCompress = it },
+        )
         SwitchRow(stringResource(R.string.editor_input_adaptation_window), s.adaptationWindow, { s.adaptationWindow = it },
             stringResource(R.string.editor_input_adaptation_window_tooltip))
         SwitchRow(stringResource(R.string.editor_input_adaptation_surface), s.adaptationSurface, { s.adaptationSurface = it },
@@ -240,6 +252,13 @@ internal fun RawCleanupSection(s: ParamsState) {
             stringResource(R.string.editor_raw_hot_pixels_tooltip),
         )
         EnhancedSlider(
+            stringResource(R.string.editor_raw_highlight_recovery), s.rawHighlightRecovery, 0f..1f,
+            { s.rawHighlightRecovery = it },
+            step = 0.05f, decimals = 2,
+            tooltip = stringResource(R.string.editor_raw_highlight_recovery_tooltip),
+            default = 0f,
+        )
+        EnhancedSlider(
             stringResource(R.string.editor_raw_chroma_noise), s.rawChromaNoise, 0f..100f,
             { s.rawChromaNoise = it },
             step = 1f, decimals = 0,
@@ -339,11 +358,8 @@ internal fun SimulationSection(
                 // Camera exposure, the first thing a photographer reaches for: Edit opens on it.
                 // Centred, not stretched: the pill's vertical drag must not claim the whole row
                 // from the panel's scroll.
-                Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    Instrument(InstrumentKind.PILL, stringResource(R.string.editor_sim_camera_ev), s.exposureCompensationEv,
-                        -10f..10f, { s.exposureCompensationEv = it }, step = 0.25f, decimals = 2, default = 0f)
-                }
-                InstrumentTooltip(stringResource(R.string.editor_sim_camera_ev_tooltip))
+                val visibility = LocalToolVisibility.current
+                // Auto first: when on, it re-meters and the sliders below only offset it.
                 AutoExposureControl(
                     autoExposure = s.autoExposure,
                     autoExposureMethod = s.autoExposureMethod,
@@ -351,11 +367,42 @@ internal fun SimulationSection(
                     onAutoExposureChange = { s.autoExposure = it },
                     onMethodChange = { s.autoExposureMethod = it },
                 )
+                if (visibility.isRaw) {
+                    EnhancedSlider(
+                        stringResource(R.string.editor_raw_exposure), s.rawExposureEv, -2f..3f,
+                        { s.rawExposureEv = it },
+                        step = 0.1f, decimals = 1,
+                        tooltip = stringResource(R.string.editor_raw_exposure_tooltip),
+                        default = 0f,
+                    )
+                }
+                if (visibility.showAll || !visibility.isRaw) Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    // With auto-exposure off the EV is the whole exposure, not a compensation.
+                    val evLabel = if (s.autoExposure) R.string.editor_sim_camera_ev else R.string.editor_sim_camera_exposure_ev
+                    Instrument(InstrumentKind.PILL, stringResource(evLabel), s.exposureCompensationEv,
+                        -10f..10f, { s.exposureCompensationEv = it }, step = 0.25f, decimals = 2, default = 0f)
+                }
+                if (visibility.showAll || !visibility.isRaw) {
+                    InstrumentTooltip(stringResource(R.string.editor_sim_camera_ev_tooltip))
+                }
             }
             SimPart.FILM_FORMAT -> {
                 Instrument(InstrumentKind.LENS_GRID, stringResource(R.string.editor_sim_film_format), s.filmFormatMm,
                     OperationalParamLimits.FILM_FORMAT_MM, { s.filmFormatMm = it }, step = 1f, decimals = 0,
                     default = PARAM_DEFAULTS.filmFormatMm)
+                // Common gauges by their frame's long edge in mm (35mm keeps the engine's nominal 35).
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FILM_FORMAT_PRESETS.forEach { (name, mm) ->
+                        FilterChip(
+                            selected = s.filmFormatMm == mm,
+                            onClick = { s.filmFormatMm = mm },
+                            label = { Text(name) },
+                        )
+                    }
+                }
                 InstrumentTooltip(stringResource(R.string.editor_sim_film_format_tooltip))
             }
             SimPart.LENS_BLUR -> {
@@ -490,18 +537,6 @@ internal fun SimulationSection(
                         }
                     },
                     { s.outputGamutCompress = it },
-                )
-                Dropdown(
-                    stringResource(R.string.editor_sim_input_gamut),
-                    s.inputGamutCompress,
-                    InputGamutCompress.entries.toList(),
-                    {
-                        when (it) {
-                            InputGamutCompress.OFF -> res.getString(R.string.editor_gamut_off)
-                            InputGamutCompress.XY -> res.getString(R.string.editor_gamut_spectral_locus)
-                        }
-                    },
-                    { s.inputGamutCompress = it },
                 )
                 EnhancedSlider(stringResource(R.string.editor_sim_gamut_compression), s.gamutCompress, 0f..100f, { s.gamutCompress = it },
                     step = 1f, decimals = 0, default = 0f,

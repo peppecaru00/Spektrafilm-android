@@ -58,7 +58,7 @@ internal fun ImmersiveSystemBars(enabled: Boolean) {
     }
 }
 
-private fun android.content.Context.findActivity(): Activity? {
+internal fun android.content.Context.findActivity(): Activity? {
     var c: android.content.Context? = this
     while (c is ContextWrapper) {
         if (c is Activity) return c

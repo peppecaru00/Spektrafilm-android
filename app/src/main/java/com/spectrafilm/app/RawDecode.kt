@@ -48,13 +48,15 @@ fun decodeRawToLinear(
     memoryDegraded: AtomicBoolean? = null,
     hotPixels: Boolean = false,
     chromaNoise: Float = 0f,
+    highlightRecovery: Float = 0f,
+    exposureEv: Float = 0f,
     admittedBytes: Long = 0L,
     allowReducedFallback: Boolean = true,
 ): LinearImage {
     return decodeRawWithMemoryFallback(maxEdge, memoryDegraded, allowReducedFallback) { edge, halfSize ->
         decodeRawAtEdge(
             ctx, uri, wb, temperatureK, tint, edge, halfSize, cancellation,
-            hotPixels, chromaNoise, admittedBytes,
+            hotPixels, chromaNoise, highlightRecovery, exposureEv, admittedBytes,
         )
     }
 }
@@ -173,6 +175,8 @@ private fun decodeRawAtEdge(
     cancellation: RawDecodeCancellation?,
     hotPixels: Boolean,
     chromaNoise: Float,
+    highlightRecovery: Float,
+    exposureEv: Float,
     admittedBytes: Long,
 ): LinearImage {
     val settings = RawDecoder.Settings(
@@ -185,6 +189,8 @@ private fun decodeRawAtEdge(
         maxLongEdge = maxEdge,
         hotPixelCorrection = hotPixels,
         chromaNoiseReduction = chromaNoise,
+        highlightRecovery = highlightRecovery,
+        exposureEv = exposureEv,
         admittedBytes = admittedBytes,
     )
     // Decode straight from the file descriptor: LibRaw reads through the fd, so we never

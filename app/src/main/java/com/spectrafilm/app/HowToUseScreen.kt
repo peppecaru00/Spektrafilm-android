@@ -296,6 +296,7 @@ private fun categoryHowtoName(c: Category): Int = when (c) {
     Category.EXPOSURE -> R.string.editor_category_exposure
     Category.SCENE_LATITUDE -> R.string.editor_category_scene_latitude
     Category.SAT_VIB -> R.string.editor_category_sat_vib
+    Category.SELECTIVE_COLOR -> R.string.editor_category_selective_color
     Category.PRINT_COLOR -> R.string.editor_category_print_color
     Category.FILM_FORMAT -> R.string.editor_category_film_format
     Category.CAMERA_DIFFUSION -> R.string.editor_category_camera_diffusion
@@ -331,6 +332,7 @@ private fun categoryHowtoDesc(c: Category): Int = when (c) {
     Category.EXPOSURE -> R.string.editor_hint_exposure
     Category.SCENE_LATITUDE -> R.string.editor_hint_scene_latitude
     Category.SAT_VIB -> R.string.editor_hint_sat_vib
+    Category.SELECTIVE_COLOR -> R.string.editor_hint_selective_color
     Category.PRINT_COLOR -> R.string.editor_hint_print_color
     Category.FILM_FORMAT -> R.string.editor_hint_film_format
     Category.CAMERA_DIFFUSION -> R.string.editor_hint_camera_diffusion

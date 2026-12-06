@@ -19,6 +19,7 @@
  */
 package com.spectrafilm.app
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -52,11 +53,16 @@ import androidx.compose.ui.unit.dp
  * one. Edit reopens the tool last shown there ([lastEdit]) so the section you were working in
  * is where you come back to; the others open on their first tool.
  */
-internal fun modeTapTarget(mode: EditorMode, active: Category?, lastEdit: Category? = null): Category? = when {
+internal fun modeTapTarget(
+    mode: EditorMode,
+    active: Category?,
+    lastEdit: Category? = null,
+    shown: (Category) -> Boolean = { true },
+): Category? = when {
     active?.mode == mode -> null
-    mode == EditorMode.EDIT -> lastEdit?.takeIf { it.mode == EditorMode.EDIT }
-        ?: stagesOf(EditorMode.EDIT).first().let { categoriesOf(it).first() }
-    else -> stagesOf(mode).first().let { categoriesOf(it).first() }
+    mode == EditorMode.EDIT -> lastEdit?.takeIf { it.mode == EditorMode.EDIT && shown(it) }
+        ?: stagesOf(EditorMode.EDIT).flatMap { categoriesOf(it) }.first(shown)
+    else -> stagesOf(mode).flatMap { categoriesOf(it) }.first(shown)
 }
 
 /**
@@ -79,6 +85,7 @@ internal fun StageRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val modifiedState = stringResource(R.string.editor_category_modified)
+    val visibility = LocalToolVisibility.current
     Surface(color = colors.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -91,16 +98,16 @@ internal fun StageRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val items = buildList<Any> {
-                add(EditorMode.LOOKS); add(EditorMode.EDIT)
+                add(EditorMode.RAW); add(EditorMode.LOOKS); add(EditorMode.EDIT)
                 if (onCrop != null) add(CROP_ACTION)
-                add(EditorMode.MASKS)
+                if (visibility.shown(Category.MASKS)) add(EditorMode.MASKS)
             }
             items.forEach { item ->
                 val mode = item as? EditorMode
                 val selected = if (mode != null) !cropSelected && active?.mode == mode else cropSelected
                 val modified = mode != null && Category.entries.any { it.mode == mode && it in dirty }
-                val label = stringResource(mode?.labelRes ?: R.string.tool_crop_title)
-                val hint = stringResource(mode?.hintRes ?: R.string.tool_crop_title)
+                val label = stringResource(mode?.labelRes ?: R.string.editor_mode_frame)
+                val hint = stringResource(mode?.hintRes ?: R.string.editor_mode_frame_hint)
                 val fill by animateColorAsState(
                     if (selected) colors.secondaryContainer else Color.Transparent, RAIL_PAINT, label = "modeFill",
                 )
@@ -115,7 +122,7 @@ internal fun StageRow(
                             .then(
                                 if (mode != null) {
                                     Modifier.selectable(selected = selected, role = Role.Tab) {
-                                        onOpen(modeTapTarget(mode, active, lastEdit))
+                                        onOpen(modeTapTarget(mode, active, lastEdit, visibility::shown))
                                     }
                                 } else {
                                     Modifier.selectable(selected = selected, role = Role.Tab) { onCrop?.invoke() }
@@ -191,6 +198,9 @@ internal fun ToolHeader(tool: Category, onReset: (() -> Unit)?, modifier: Modifi
     }
 }
 
+/** One tool button's slot in [ToolRow]. */
+private val TOOL_ITEM_WIDTH = 76.dp
+
 /** Marker for the Crop action in the bottom bar's item list. */
 private object CROP_ACTION
 
@@ -206,32 +216,33 @@ internal fun SectionTabs(
     onSelect: (Stage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val index = sections.indexOf(active).coerceAtLeast(0)
     val modifiedState = stringResource(R.string.editor_category_modified)
-    PrimaryScrollableTabRow(
-        selectedTabIndex = index,
-        modifier = modifier.fillMaxWidth(),
-        containerColor = Color.Transparent,
-        edgePadding = 12.dp,
-        divider = {},
+    // M3 Expressive connected button group (as Crop/Frame): equal segments while they fit,
+    // a scrolling row of hugging segments when "show all tools" brings more sections.
+    val fits = sections.size <= 4
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (fits) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+            .padding(horizontal = 16.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
     ) {
-        sections.forEach { section ->
+        sections.forEachIndexed { i, section ->
             val modified = categoriesOf(section).any { it in dirty }
-            Tab(
-                selected = section == active,
-                onClick = { if (section != active) onSelect(section) },
-                modifier = if (modified) Modifier.semantics { stateDescription = modifiedState } else Modifier,
-                text = {
-                    BadgedBox(badge = { if (modified) Badge(Modifier.size(6.dp)) }) {
-                        Text(
-                            stringResource(section.labelRes),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (section == active) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
-                    }
-                },
-            )
+            BadgedBox(
+                badge = { if (modified) Badge(Modifier.size(6.dp)) },
+                modifier = (if (fits) Modifier.weight(1f) else Modifier)
+                    .then(if (modified) Modifier.semantics { stateDescription = modifiedState } else Modifier),
+            ) {
+                ConnectedToggle(
+                    label = stringResource(section.labelRes),
+                    selected = section == active,
+                    shape = connectedShape(i, sections.size),
+                    onClick = { if (section != active) onSelect(section) },
+                    modifier = if (fits) Modifier.fillMaxWidth() else Modifier,
+                )
+            }
         }
     }
 }
@@ -270,7 +281,7 @@ internal fun ToolRow(
             )
             Column(
                 Modifier
-                    .widthIn(min = 64.dp)
+                    .width(TOOL_ITEM_WIDTH) // equal slots: even spacing whatever the label
                     .clip(MaterialTheme.shapes.medium)
                     .selectable(selected = selected, role = Role.Tab) { if (!selected) onSelect(cat) }
                     .then(if (modified) Modifier.semantics { stateDescription = modifiedState } else Modifier)
@@ -300,6 +311,7 @@ internal fun ToolRow(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (selected) colors.onSurface else colors.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -349,11 +361,12 @@ internal fun StageRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val visibility = LocalToolVisibility.current
             val railItem: @Composable (EditorMode) -> Unit = { mode ->
                 val modified = Category.entries.any { it.mode == mode && it in dirty }
                 NavigationRailItem(
                     selected = !cropSelected && active?.mode == mode,
-                    onClick = { onOpen(modeTapTarget(mode, active, lastEdit)) },
+                    onClick = { onOpen(modeTapTarget(mode, active, lastEdit, visibility::shown)) },
                     icon = {
                         BadgedBox(badge = { if (modified) Badge() }) {
                             Icon(modeIcon(mode), contentDescription = null)
@@ -363,6 +376,7 @@ internal fun StageRail(
                     modifier = if (modified) Modifier.semantics { stateDescription = modifiedState } else Modifier,
                 )
             }
+            railItem(EditorMode.RAW)
             railItem(EditorMode.LOOKS)
             railItem(EditorMode.EDIT)
             if (onCrop != null) {
@@ -370,10 +384,10 @@ internal fun StageRail(
                     selected = cropSelected,
                     onClick = onCrop,
                     icon = { Icon(SpectraIcons.Crop, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tool_crop_title), maxLines = 1) },
+                    label = { Text(stringResource(R.string.editor_mode_frame), maxLines = 1) },
                 )
             }
-            railItem(EditorMode.MASKS)
+            if (visibility.shown(Category.MASKS)) railItem(EditorMode.MASKS)
         }
     }
 }

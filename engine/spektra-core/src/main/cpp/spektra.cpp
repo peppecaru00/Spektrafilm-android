@@ -166,6 +166,8 @@ bool ends_with(const std::string& s, const std::string& suf) {
 // (prefixed by asset_base) to AAssetManager_open.
 namespace {
 constexpr char kSpectraLutRel[] = "luts/spectral_upsampling/irradiance_xy_tc.npy";
+constexpr char kArcticLutRel[] =
+    "luts/spectral_upsampling/arctic2026beta04_reflectance_xy_tc.npy";
 constexpr char kNeutralFiltersRel[] = "filters/neutral_print_filters.json";
 }  // namespace
 
@@ -201,6 +203,8 @@ struct spk_engine {
     std::mutex lut_mutex;
     bool lut_loaded = false;
     spk::NdArray spectra_lut;
+    bool arctic_loaded = false;  // arctic2026beta04 reflectance LUT, on first use
+    spk::NdArray arctic_lut;
 
     // Per-render setup caches (PERF). Every simulate() otherwise re-parses the
     // film/print profile JSON and rebuilds the filming tc_lut from scratch, even
@@ -519,6 +523,23 @@ static const spk::NdArray& engine_spectra(spk_engine* eng) {
     return eng->spectra_lut;
 }
 
+// Lazily load the arctic2026beta04 reflectance LUT (same shape as hanatos).
+static const spk::NdArray& engine_arctic_spectra(spk_engine* eng) {
+    std::lock_guard<std::mutex> g(eng->lut_mutex);
+    if (!eng->arctic_loaded) {
+        std::vector<char> buf;
+        if (!spk_read_asset(eng, kArcticLutRel, buf, spk::kMaxNpyFileBytes))
+            throw std::runtime_error("spektra: cannot read arctic LUT asset");
+        eng->arctic_lut = spk::parse_npy(buf.data(), buf.size(), kArcticLutRel);
+        if (eng->arctic_lut.shape != std::vector<int>({192, 192, 81})) {
+            eng->arctic_lut = {};
+            throw std::runtime_error("spektra: arctic LUT shape must be 192x192x81");
+        }
+        eng->arctic_loaded = true;
+    }
+    return eng->arctic_lut;
+}
+
 class ProfileAssetNotFound final : public std::runtime_error {
  public:
     using std::runtime_error::runtime_error;
@@ -578,7 +599,8 @@ static spk::TcLutCache::Lease engine_tc_lut(
         bool apply_window, bool apply_surface, const float* filter_uv,
         const float* filter_ir,
         spk::InputGamutCompress input_gamut_compress =
-            spk::InputGamutCompress::kOff) {
+            spk::InputGamutCompress::kOff,
+        bool arctic = false) {
     // Compose a key that folds the blur sigma's exact IEEE-754 bytes plus the
     // window/surface toggles and the camera UV/IR band-pass so distinct adaptations
     // (or float jitter) never alias. The DEFAULT (blur==0, window on, surface off,
@@ -591,7 +613,7 @@ static spk::TcLutCache::Lease engine_tc_lut(
         input_gamut_compress != spk::InputGamutCompress::kOff;
     const bool parameterized =
         spectral_gaussian_blur > 0.0f || !apply_window || apply_surface ||
-        band_pass_on || gamut_in_on;
+        band_pass_on || gamut_in_on || arctic;
     std::string key = film_id;
     if (parameterized) {
         key.push_back('|');
@@ -602,6 +624,7 @@ static spk::TcLutCache::Lease engine_tc_lut(
         }
         key.push_back(apply_window ? 'W' : 'w');
         key.push_back(apply_surface ? 'S' : 's');
+        if (arctic) key.push_back('A');
         // Fold the band-pass triples' exact bytes only when active, so the default
         // (off) key is unchanged.
         if (band_pass_on) {
@@ -627,6 +650,10 @@ static spk::TcLutCache::Lease engine_tc_lut(
         }
     }
     return eng->tc_lut_cache.get_or_build(key, !parameterized, [&] {
+        if (arctic)
+            return spk::build_reflectance_tc_lut(film, engine_arctic_spectra(eng),
+                                                 kD55Illuminant, filter_uv, filter_ir,
+                                                 input_gamut_compress);
         return spk::build_filming_tc_lut(
             film, engine_spectra(eng), kD55Illuminant,
             spectral_gaussian_blur, apply_window, apply_surface, filter_uv,
@@ -2236,6 +2263,7 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
     // The pointwise filming halves (#218), same latch again: same operator,
     // f32 instead of f64, tolerance-bounded and never parity evidence.
     fparams.allow_gpu_filming = fast_gpu_route;
+    fparams.scene_d65 = p->rgb_to_raw_method == SPK_RGB2RAW_ARCTIC2026BETA04;
     fparams.dir_couplers.allow_gpu_diffusion = fast_gpu_route;
     // The grain sampler does NOT ride that latch, and the difference is the whole
     // point of separating them.
@@ -2306,7 +2334,8 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
             eng, p->film_profile, film, p->spectral_gaussian_blur,
             p->apply_hanatos_window != 0, p->apply_hanatos_surface != 0,
             p->camera_filter_uv, p->camera_filter_ir,
-            static_cast<spk::InputGamutCompress>(p->input_gamut_compress));
+            static_cast<spk::InputGamutCompress>(p->input_gamut_compress),
+            p->rgb_to_raw_method == SPK_RGB2RAW_ARCTIC2026BETA04);
     } catch (const std::exception&) {
         return SPK_ERR_ASSET_IO;
     }
@@ -2563,7 +2592,8 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
             eng, p->film_profile, film, p->spectral_gaussian_blur,
             p->apply_hanatos_window != 0, p->apply_hanatos_surface != 0,
             p->camera_filter_uv, p->camera_filter_ir,
-            static_cast<spk::InputGamutCompress>(p->input_gamut_compress));
+            static_cast<spk::InputGamutCompress>(p->input_gamut_compress),
+            p->rgb_to_raw_method == SPK_RGB2RAW_ARCTIC2026BETA04);
     } catch (const std::exception&) {
         return SPK_ERR_ASSET_IO;
     }
@@ -2631,7 +2661,8 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
       pparams.exposure_factor_midgray = spk::compute_midgray_exposure_factor(
           film, prnt, tc_lut, pparams.filtered_illuminant, pg,
           static_cast<double>(p->exposure_compensation_ev),
-          p->normalize_print_exposure != 0, p->print_exposure_compensation != 0); }
+          p->normalize_print_exposure != 0, p->print_exposure_compensation != 0,
+          p->rgb_to_raw_method == SPK_RGB2RAW_ARCTIC2026BETA04); }
     // enlarger.print_exposure (default 1.0) multiplies the print exposure.
     pparams.print_exposure = p->print_exposure;
     // Same GPU latch scanning uses (INTERNAL — never the raw user flag), so one
@@ -2831,6 +2862,7 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // The pointwise filming halves (#218), same latch again: same operator,
     // f32 instead of f64, tolerance-bounded and never parity evidence.
     fparams.allow_gpu_filming = fast_gpu_route;
+    fparams.scene_d65 = p->rgb_to_raw_method == SPK_RGB2RAW_ARCTIC2026BETA04;
     fparams.dir_couplers.allow_gpu_diffusion = fast_gpu_route;
     // The grain sampler does NOT ride that latch, and the difference is the whole
     // point of separating them.

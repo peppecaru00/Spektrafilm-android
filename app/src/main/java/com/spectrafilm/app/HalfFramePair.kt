@@ -337,6 +337,8 @@ private suspend fun renderFrame(
         filmProfile = state.filmProfile,
         rawHotPixels = state.rawHotPixels,
         rawChromaNoise = state.rawChromaNoise,
+        rawHighlightRecovery = state.rawHighlightRecovery,
+        rawExposureEv = state.rawExposureEv,
         straightenDegrees = state.straightenDegrees,
     )
     val image = decodeSourceRequest(request, EXPORT_MAX_EDGE_PX, io).image
@@ -363,6 +365,7 @@ private suspend fun renderFrame(
         // frame's own, as the editor's export does.
         val full = simResultToBitmapGraded(
             res, cctf, state.saturation, state.vibrance, state.gamutCompress, adjustments,
+            selectiveColor = state.selectiveColor,
         )
         SimResult.reportOutcome(res.renderId, AppRenderOutcome.CONSUMED)
         return full

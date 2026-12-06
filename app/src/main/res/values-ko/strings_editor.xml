@@ -237,7 +237,6 @@
     <string name="editor_input_cctf">CCTF 디코딩 적용</string>
     <string name="editor_input_cctf_tooltip">색 공간의 역 CCTF 전달 함수를 적용합니다</string>
     <string name="editor_wb_eyedropper">스포이트 — 중성색을 탭해 화이트 밸런스 설정</string>
-    <string name="editor_input_gated_upsampling">MALLETT2019는 아직 구현되지 않았습니다 — 현재 두 옵션 모두 HANATOS2025로 렌더링됩니다.</string>
     <string name="editor_input_spectral_upsampling">스펙트럼 업샘플링</string>
     <string name="editor_input_adaptation_window">hanatos2025 순응 창</string>
     <string name="editor_input_adaptation_window_tooltip">스펙트럼을 재구성할 때 hanatos2025 대역 통과 순응 창을 적용합니다.</string>

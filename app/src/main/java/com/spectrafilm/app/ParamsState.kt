@@ -119,6 +119,9 @@ class ParamsState {
     // OFF so an existing recipe decodes to exactly the bytes it always did.
     var rawHotPixels by rawImportGroup.field({ it.rawHotPixels }) { copy(rawHotPixels = it) }
     var rawChromaNoise by rawImportGroup.field({ it.rawChromaNoise }) { copy(rawChromaNoise = it) }
+    // RAW highlight recovery + pre-demosaic exposure (desktop raw_file_processor). Default 0 = unchanged decode.
+    var rawHighlightRecovery by rawImportGroup.field({ it.rawHighlightRecovery }) { copy(rawHighlightRecovery = it) }
+    var rawExposureEv by rawImportGroup.field({ it.rawExposureEv }) { copy(rawExposureEv = it) }
 
     // --- Creative white balance (all sources; pre-engine Bradford CAT on the linear input). ---
     // Relative push in [-100,100]; 0 = identity. Distinct from the RAW-decode WB above (which is a
@@ -147,6 +150,9 @@ class ParamsState {
     // ACES-style gamut compression amount [0,100]; 0 = off. NOT a SpektraParams field — a post-engine
     // pass (GamutCompress, via ColorGrade) that softens the harsh cyan/edge fringe on saturated colors.
     var gamutCompress by lookGroup.field({ it.gamutCompress }) { copy(gamutCompress = it) }
+
+    // 8-band HSL selective color, post-engine like Saturation/Vibrance (SelectiveColor.kt).
+    var selectiveColor by lookGroup.field({ it.selectiveColor }) { copy(selectiveColor = it) }
 
     // Local-adjustment masks (the masking keystone). NOT a SpektraParams field — composited on the
     // engine OUTPUT (MaskCompositor, via simResultToBitmapGraded), so the engine + parity suite are

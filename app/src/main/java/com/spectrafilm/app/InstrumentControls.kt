@@ -285,9 +285,7 @@ internal fun Pad2D(
 
 /** The one-line explanation under an instrument (sliders carry theirs in a tooltip). */
 @Composable
-internal fun InstrumentTooltip(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
+internal fun InstrumentTooltip(text: String) = HelperText(text)
 
 /** Finger travel, in dp, from one stop of a [StepWave] to the next. */
 internal const val STEP_WAVE_STOP_DP = 36f

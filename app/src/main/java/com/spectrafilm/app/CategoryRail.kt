@@ -84,6 +84,7 @@ internal fun ExportShareSmallFab(exporting: Boolean, onClick: () -> Unit) {
 
 /** Bottom-bar icons for the editor's modes. */
 internal fun modeIcon(mode: EditorMode) = when (mode) {
+    EditorMode.RAW -> SpectraIcons.ImportRaw
     EditorMode.LOOKS -> SpectraIcons.StageLook
     EditorMode.EDIT -> SpectraIcons.StageFinish
     EditorMode.MASKS -> SpectraIcons.Masks
@@ -177,6 +178,7 @@ internal fun categoryHint(c: Category) = stringResource(
         Category.CONTRAST_MASK -> R.string.editor_hint_contrast_mask
         Category.RAW_WB -> R.string.editor_hint_raw_wb
         Category.SAT_VIB -> R.string.editor_hint_sat_vib
+        Category.SELECTIVE_COLOR -> R.string.editor_hint_selective_color
         Category.PRINT_COLOR -> R.string.editor_hint_print_color
         Category.COUPLERS -> R.string.editor_hint_couplers
         Category.FILM_FORMAT -> R.string.editor_hint_film_format
@@ -211,6 +213,7 @@ internal fun categoryIcon(c: Category) = when (c) {
     Category.CONTRAST_MASK -> SpectraIcons.ContrastMask
     Category.RAW_WB -> SpectraIcons.WhiteBalance
     Category.SAT_VIB -> MaterialSymbols.Palette
+    Category.SELECTIVE_COLOR -> MaterialSymbols.Colorize
     Category.PRINT_COLOR -> MaterialSymbols.Colorize
     Category.COUPLERS -> SpectraIcons.Couplers
     Category.FILM_FORMAT -> MaterialSymbols.AspectRatio

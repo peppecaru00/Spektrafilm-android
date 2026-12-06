@@ -28,17 +28,5 @@
     <string name="widget_numeric_entry_range_hint">Gib einen Wert zwischen %1$s und %2$s ein.</string>
     <string name="widget_numeric_entry_set">Übernehmen</string>
     <string name="widget_numeric_entry_cancel">Abbrechen</string>
-    <string name="widget_ae_drag_handle">Ziehgriff</string>
-    <string name="widget_ae_dismiss_menu">Messmenü schließen</string>
-    <string name="widget_ae_metering_method">Messmethode</string>
-    <string name="widget_ae_off_manual">Aus / Manuell</string>
     <string name="widget_ae_description">Belichtungsautomatik</string>
-    <string name="widget_ae_state_on">An, %1$s</string>
-    <string name="widget_ae_state_off">Aus, manuelle Belichtung</string>
-    <string name="widget_ae_choose_method">Messmethode wählen</string>
-    <string name="widget_ae_turn_on">einschalten und Messmethode wählen</string>
-    <string name="widget_ae_tooltip">Belichtungsautomatik: Tippen, um ein Messmuster zu wählen, oder nach oben wischen, um auszuklappen. Im Aus-Zustand ist die Belichtung vollständig manuell.</string>
-    <string name="widget_ae_button_on">"Auto  ·  %1$s"</string>
-    <string name="widget_ae_button_off">Auto</string>
-    <string name="widget_ae_manual_exposure">Manuelle Belichtung</string>
 </resources>

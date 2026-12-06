@@ -27,17 +27,5 @@
     <string name="widget_numeric_entry_range_hint">请输入 %1$s 到 %2$s 之间的数值。</string>
     <string name="widget_numeric_entry_set">设置</string>
     <string name="widget_numeric_entry_cancel">取消</string>
-    <string name="widget_ae_drag_handle">拖动手柄</string>
-    <string name="widget_ae_dismiss_menu">关闭测光菜单</string>
-    <string name="widget_ae_metering_method">测光方式</string>
-    <string name="widget_ae_off_manual">关闭 / 手动</string>
     <string name="widget_ae_description">自动曝光</string>
-    <string name="widget_ae_state_on">开启，%1$s</string>
-    <string name="widget_ae_state_off">关闭，手动曝光</string>
-    <string name="widget_ae_choose_method">选择测光方式</string>
-    <string name="widget_ae_turn_on">开启并选择测光方式</string>
-    <string name="widget_ae_tooltip">自动曝光：点按选择测光模式，或向上滑动展开。关闭时，曝光完全由手动控制。</string>
-    <string name="widget_ae_button_on">"自动  ·  %1$s"</string>
-    <string name="widget_ae_button_off">自动</string>
-    <string name="widget_ae_manual_exposure">手动曝光</string>
 </resources>

@@ -46,6 +46,10 @@ struct FilmingParams {
     InputColorSpace input_color_space = InputColorSpace::kProPhotoRGB;
     bool input_cctf_decoding = false;
 
+    // Reflectance upsampling (arctic2026beta04): project the input to tc under
+    // D65 with CAT16 (the LUT's scene illuminant) instead of D55/CAT02.
+    bool scene_d65 = false;
+
     // Exposure (auto-exposure off, exposure_compensation_ev == 0 under goldens).
     double exposure_compensation_ev = 0.0;
 

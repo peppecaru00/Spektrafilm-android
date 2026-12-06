@@ -159,6 +159,7 @@ fun simResultToBitmapGraded(
     gamutCompress: Float,
     localAdjustments: List<LocalAdjustment> = emptyList(),
     cancellation: RenderCancellation? = null,
+    selectiveColor: SelectiveColor = SelectiveColor.NONE,
 ): Bitmap = res.acquireDataLease().use { lease ->
     val data = lease.data
     gradeBufferToBitmap(
@@ -172,6 +173,7 @@ fun simResultToBitmapGraded(
         gamutCompress,
         localAdjustments,
         cancellation,
+        selectiveColor,
     )
 }
 
@@ -193,8 +195,9 @@ fun gradeBufferToBitmap(
     gamutCompress: Float,
     localAdjustments: List<LocalAdjustment> = emptyList(),
     cancellation: RenderCancellation? = null,
+    selectiveColor: SelectiveColor = SelectiveColor.NONE,
 ): Bitmap {
-    ColorGrade.applyInPlace(data, width, height, colorSpace, cctfEncoded, saturation, vibrance, gamutCompress)
+    ColorGrade.applyInPlace(data, width, height, colorSpace, cctfEncoded, saturation, vibrance, gamutCompress, selectiveColor)
     if (cancellation == null) {
         MaskCompositor.applyInPlace(data, width, height, colorSpace, cctfEncoded, localAdjustments)
     } else {

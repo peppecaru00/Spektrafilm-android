@@ -342,7 +342,9 @@ internal fun RailToolContent(s: ParamsState, tool: Category, onOpen: () -> Unit)
     val d = PARAM_DEFAULTS
     when (tool) {
         Category.EXPOSURE -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Instrument(InstrumentKind.PILL, stringResource(R.string.editor_sim_camera_ev),
+            // With auto-exposure off the EV is the whole exposure, not a compensation.
+            val evLabel = if (s.autoExposure) R.string.editor_sim_camera_ev else R.string.editor_sim_camera_exposure_ev
+            Instrument(InstrumentKind.PILL, stringResource(evLabel),
                 s.exposureCompensationEv, -10f..10f, { s.exposureCompensationEv = it }, step = 0.25f, decimals = 2, default = 0f)
             SunburstToggle(stringResource(R.string.widget_ae_description), s.autoExposure, { s.autoExposure = it })
         }

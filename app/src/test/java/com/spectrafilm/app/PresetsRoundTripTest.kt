@@ -376,8 +376,8 @@ class PresetsRoundTripTest {
             JSONObject(baseline).apply { getJSONObject("input").put("upscaleFactor", -0.001) },
             JSONObject(baseline).apply { getJSONObject("input").put("upscaleFactor", 0.25) },
             JSONObject(baseline).apply { getJSONObject("input").put("upscaleFactor", 4.001) },
-            JSONObject(baseline).apply { getJSONObject("camera").put("filmFormatMm", 7.999) },
-            JSONObject(baseline).apply { getJSONObject("camera").put("filmFormatMm", 120.001) },
+            JSONObject(baseline).apply { getJSONObject("camera").put("filmFormatMm", 3.999) },
+            JSONObject(baseline).apply { getJSONObject("camera").put("filmFormatMm", 130.001) },
             JSONObject(baseline).apply { getJSONObject("grain").put("particleAreaUm2", 0.199) },
             JSONObject(baseline).apply { getJSONObject("grain").put("particleAreaUm2", 2.001) },
             JSONObject(baseline).apply {

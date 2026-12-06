@@ -162,7 +162,7 @@ internal fun ColumnScope.EditorBody(
         // panel offers one for the open tool.
         val resetActiveCategory: (() -> Unit)? =
             activeCategory?.takeIf { !editOpen && it in dirty }?.let { target -> { resetCategory(target) } }
-        val editSections = stagesOf(EditorMode.EDIT)
+        val editSections = stagesOf(EditorMode.EDIT).filter { s -> categoriesOf(s).any(toolShown) }
         val openSection: (Stage) -> Unit = { section ->
             onActiveCategoryChange(categoriesOf(section).first(toolShown))
         }

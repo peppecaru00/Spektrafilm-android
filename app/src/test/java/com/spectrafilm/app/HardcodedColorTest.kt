@@ -18,6 +18,7 @@ class HardcodedColorTest {
     private val allowed = setOf(
         "Theme.kt", // SpektraBrand: the one place literals live
         "MaterialSymbols.kt", // vector path default fill, replaced by Icon tint at draw time
+        "CameraScreen.kt", // overlays on the live viewfinder, not on a theme surface
     )
     private val literal = Regex("""\bColor\.(White|Black)\b|\bColor\(0x""")
 

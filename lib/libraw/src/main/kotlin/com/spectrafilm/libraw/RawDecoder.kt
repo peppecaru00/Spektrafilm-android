@@ -250,6 +250,10 @@ object RawDecoder {
         val hotPixelCorrection: Boolean = false,
         /** Luminance-preserving chroma low-pass strength, 0..100; 0 disables (#259). */
         val chromaNoiseReduction: Float = 0f,
+        /** Highlight reconstruction + preservation strength, 0..1; 0 disables. */
+        val highlightRecovery: Float = 0f,
+        /** Pre-demosaic RAW exposure shift in EV (-2..+3); 0 disables. */
+        val exposureEv: Float = 0f,
         /**
          * Bytes the caller admitted for this decode (file-descriptor decodes only). When >0
          * the native pixel limit is derived from it instead of the device's free-memory
@@ -313,7 +317,7 @@ object RawDecoder {
         return nativeDecodeBytes(
             bytes, settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
             settings.halfSize, settings.maxLongEdge,
-            settings.hotPixelCorrection, settings.chromaNoiseReduction,
+            settings.hotPixelCorrection, settings.chromaNoiseReduction, settings.highlightRecovery, settings.exposureEv,
             cancellation?.tokenForDecode() ?: NO_CANCELLATION,
         ).toLinear()
     }
@@ -332,7 +336,7 @@ object RawDecoder {
             direct, direct.remaining(),
             settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
             settings.halfSize, settings.maxLongEdge,
-            settings.hotPixelCorrection, settings.chromaNoiseReduction,
+            settings.hotPixelCorrection, settings.chromaNoiseReduction, settings.highlightRecovery, settings.exposureEv,
             cancellation?.tokenForDecode() ?: NO_CANCELLATION,
         ).toLinear()
     }
@@ -349,7 +353,7 @@ object RawDecoder {
     ): LinearResult = nativeDecodeFd(
         fd, settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
         settings.halfSize, settings.maxLongEdge,
-        settings.hotPixelCorrection, settings.chromaNoiseReduction,
+        settings.hotPixelCorrection, settings.chromaNoiseReduction, settings.highlightRecovery, settings.exposureEv,
         cancellation?.tokenForDecode() ?: NO_CANCELLATION, -1, settings.admittedBytes,
     ).toLinear()
 
@@ -368,7 +372,7 @@ object RawDecoder {
         fun decode(scratchFd: Int) = nativeDecodeFd(
             fd, settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
             settings.halfSize, settings.maxLongEdge,
-            settings.hotPixelCorrection, settings.chromaNoiseReduction,
+            settings.hotPixelCorrection, settings.chromaNoiseReduction, settings.highlightRecovery, settings.exposureEv,
             cancellation?.tokenForDecode() ?: NO_CANCELLATION, scratchFd, settings.admittedBytes,
         ).toLinear()
         cancellation?.throwIfCancellationRequested()
@@ -510,19 +514,19 @@ object RawDecoder {
     // --- native bridge (raw_decoder_jni.cpp) ---
     private external fun nativeDecodeBytes(
         bytes: ByteArray, wbMode: Int, temperatureK: Double, tint: Double,
-        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
+        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float, highlightRecovery: Float, exposureEv: Float,
         cancellationToken: Long,
     ): NativeResult
 
     private external fun nativeDecodeBuffer(
         buffer: ByteBuffer, len: Int, wbMode: Int, temperatureK: Double, tint: Double,
-        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
+        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float, highlightRecovery: Float, exposureEv: Float,
         cancellationToken: Long,
     ): NativeResult
 
     private external fun nativeDecodeFd(
         fd: Int, wbMode: Int, temperatureK: Double, tint: Double,
-        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
+        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float, highlightRecovery: Float, exposureEv: Float,
         cancellationToken: Long, scratchFd: Int, admittedBytes: Long,
     ): NativeResult
 

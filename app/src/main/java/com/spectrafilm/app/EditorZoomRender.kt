@@ -112,6 +112,7 @@ internal fun startMagnifierRender(
                                         full.width, full.height,
                                     ),
                                 ),
+                                selectiveColor = renderSnapshot.selectiveColor,
                             )
                         }
                     }
@@ -276,6 +277,7 @@ internal fun startRoiPatchRender(
                                         renderSnapshot.params.io, crop.width, crop.height,
                                         regionOf(box, full.width, full.height),
                                     ),
+                                    selectiveColor = renderSnapshot.selectiveColor,
                                 ) to res.renderId
                             }
                         }

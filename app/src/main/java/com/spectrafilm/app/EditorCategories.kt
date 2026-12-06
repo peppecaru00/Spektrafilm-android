@@ -23,14 +23,20 @@ internal enum class Category(val label: String, @StringRes val labelRes: Int) {
     PAPER("Paper", R.string.editor_category_paper),
     PRESETS("Presets", R.string.editor_category_presets),
     SOURCE("Photo", R.string.editor_category_source),
-    // Light
+    // RAW, in processing order (only RAW-stage tools are interleaved here)
     EXPOSURE("Exposure", R.string.editor_category_exposure),
-    TONE_CURVE("Tone Curve", R.string.editor_category_tone_curve),
+    RAW_CLEANUP("RAW cleanup", R.string.editor_category_raw_cleanup),
     SCENE_LATITUDE("Highlights & shadows", R.string.editor_category_scene_latitude),
+    TONE_CURVE("Tone Curve", R.string.editor_category_tone_curve),
+    INPUT("Spectral input", R.string.editor_category_input),
+    OUTPUT("Output", R.string.editor_sim_tab_output),
+    DISPLAY("Display", R.string.editor_category_display),
+    // Light
     CONTRAST_MASK("Contrast mask", R.string.editor_category_contrast_mask),
     // Color
     RAW_WB("White balance", R.string.editor_category_raw_wb),
     SAT_VIB("Saturation", R.string.editor_category_sat_vib),
+    SELECTIVE_COLOR("Selective color", R.string.editor_category_selective_color),
     PRINT_COLOR("Print color", R.string.editor_category_print_color),
     COUPLERS("Couplers", R.string.editor_category_couplers),
     // Film
@@ -48,14 +54,9 @@ internal enum class Category(val label: String, @StringRes val labelRes: Int) {
     DATE_STAMP("Date stamp", R.string.editor_category_date_stamp),
     // Detail
     SCANNER("Scan", R.string.editor_category_scanner),
-    RAW_CLEANUP("RAW cleanup", R.string.editor_category_raw_cleanup),
     // Frame
     FRAME("Frame", R.string.editor_category_frame),
-    // Output
-    OUTPUT("Output", R.string.editor_sim_tab_output),
-    DISPLAY("Display", R.string.editor_category_display),
     // Lab
-    INPUT("Spectral input", R.string.editor_category_input),
     EXPERIMENTAL("Experimental", R.string.editor_category_experimental),
     // Masks
     MASKS("Masks", R.string.editor_category_masks),
@@ -71,6 +72,7 @@ internal enum class Category(val label: String, @StringRes val labelRes: Int) {
  * what a photographer reaches for; the darkroom words survive as Edit's sections.
  */
 internal enum class EditorMode(@StringRes val labelRes: Int, @StringRes val hintRes: Int) {
+    RAW(R.string.editor_mode_raw, R.string.editor_mode_raw_hint),
     LOOKS(R.string.editor_mode_looks, R.string.editor_mode_looks_hint),
     EDIT(R.string.editor_mode_edit, R.string.editor_mode_edit_hint),
     MASKS(R.string.editor_mode_masks, R.string.editor_mode_masks_hint),
@@ -81,6 +83,7 @@ internal enum class EditorMode(@StringRes val labelRes: Int, @StringRes val hint
  * sections, by what each changes (Light, Color, ...), shown as tabs over a stacked list.
  */
 internal enum class Stage(@StringRes val labelRes: Int, @StringRes val hintRes: Int, val mode: EditorMode) {
+    RAW(R.string.editor_mode_raw, R.string.editor_mode_raw_hint, EditorMode.RAW),
     LOOKS(R.string.editor_mode_looks, R.string.editor_mode_looks_hint, EditorMode.LOOKS),
     LIGHT(R.string.editor_section_light, R.string.editor_section_light_hint, EditorMode.EDIT),
     COLOR(R.string.editor_section_color, R.string.editor_section_color_hint, EditorMode.EDIT),
@@ -89,10 +92,31 @@ internal enum class Stage(@StringRes val labelRes: Int, @StringRes val hintRes: 
     EFFECTS(R.string.editor_section_effects, R.string.editor_section_effects_hint, EditorMode.EDIT),
     DETAIL(R.string.editor_section_detail, R.string.editor_section_detail_hint, EditorMode.EDIT),
     FRAME(R.string.editor_section_frame, R.string.editor_section_frame_hint, EditorMode.EDIT),
-    OUTPUT(R.string.editor_section_output, R.string.editor_section_output_hint, EditorMode.EDIT),
     LAB(R.string.editor_section_lab, R.string.editor_section_lab_hint, EditorMode.EDIT),
     MASKS(R.string.editor_mode_masks, R.string.editor_mode_masks_hint, EditorMode.MASKS),
 }
+
+/**
+ * Tools kept out of the simplified editor. Settings > "Show all tools" brings them back in
+ * their sections; FRAME is hidden from Edit only because the Frame tab (crop) already holds it.
+ */
+internal val ADVANCED_TOOLS: Set<Category> = setOf(
+    Category.CONTRAST_MASK, Category.PRINT_COLOR, Category.COUPLERS, Category.PRINT_EXPOSURE,
+    Category.PREFLASH, Category.ENLARGER, Category.LENS_BLUR, Category.DATE_STAMP, Category.SCANNER,
+    Category.EXPERIMENTAL, Category.MASKS, Category.FRAME, Category.SOURCE,
+)
+
+/** Which tools the editor offers: [showAll] is the Settings toggle, [isRaw] the open source. */
+internal data class ToolVisibility(val showAll: Boolean = true, val isRaw: Boolean = true) {
+    fun shown(c: Category): Boolean = when {
+        // RAW cleanup acts inside the RAW decode, so it is only offered for a RAW.
+        c == Category.RAW_CLEANUP -> isRaw
+        showAll -> true
+        else -> c !in ADVANCED_TOOLS
+    }
+}
+
+internal val LocalToolVisibility = androidx.compose.runtime.staticCompositionLocalOf { ToolVisibility() }
 
 /** The stages (sections) a mode holds, in enum order. */
 internal fun stagesOf(mode: EditorMode): List<Stage> = Stage.entries.filter { it.mode == mode }
@@ -114,18 +138,20 @@ internal val RAIL_PAINT = tween<Color>(durationMillis = 180)
 /** Which section each tool belongs to. Every Category must appear exactly once. */
 internal val Category.stage: Stage
     get() = when (this) {
+        // RAW: how the photo is developed before the film sees it, exposure included.
+        Category.EXPOSURE, Category.TONE_CURVE, Category.SCENE_LATITUDE, Category.RAW_CLEANUP,
+        Category.OUTPUT, Category.INPUT, Category.DISPLAY -> Stage.RAW
         Category.SIMULATION, Category.PAPER, Category.PRESETS, Category.SOURCE -> Stage.LOOKS
-        Category.EXPOSURE, Category.TONE_CURVE, Category.SCENE_LATITUDE,
         Category.CONTRAST_MASK -> Stage.LIGHT
-        Category.RAW_WB, Category.SAT_VIB, Category.PRINT_COLOR, Category.COUPLERS -> Stage.COLOR
+        Category.RAW_WB, Category.SAT_VIB, Category.SELECTIVE_COLOR, Category.PRINT_COLOR,
+        Category.COUPLERS -> Stage.COLOR
         Category.FILM_FORMAT, Category.GRAIN, Category.HALATION,
-        Category.CAMERA_DIFFUSION -> Stage.FILM
+        Category.CAMERA_DIFFUSION, Category.GLARE -> Stage.FILM
         Category.PRINT_EXPOSURE, Category.PREFLASH, Category.ENLARGER -> Stage.PRINT
-        Category.GLARE, Category.LENS_BLUR, Category.DATE_STAMP -> Stage.EFFECTS
-        Category.SCANNER, Category.RAW_CLEANUP -> Stage.DETAIL
+        Category.LENS_BLUR, Category.DATE_STAMP -> Stage.EFFECTS
+        Category.SCANNER -> Stage.DETAIL
         Category.FRAME -> Stage.FRAME
-        Category.OUTPUT, Category.DISPLAY -> Stage.OUTPUT
-        Category.INPUT, Category.EXPERIMENTAL -> Stage.LAB
+        Category.EXPERIMENTAL -> Stage.LAB
         Category.MASKS -> Stage.MASKS
     }
 
@@ -138,7 +164,7 @@ internal val Category.mode: EditorMode get() = stage.mode
  * to the previous photo -- often a session restored from days ago (found on the device test:
  * a leftover Contrast mask panel kept Film & look from opening).
  */
-internal val CATEGORY_AFTER_NEW_PHOTO: Category = Category.SIMULATION
+internal val CATEGORY_AFTER_NEW_PHOTO: Category = Category.EXPOSURE
 
 /** The categories in a stage, in enum order. */
 internal fun categoriesOf(stage: Stage): List<Category> =
@@ -171,12 +197,15 @@ internal val DATE_STAMP_COLORS = listOf(
  * the thing that keeps it honest.
  */
 internal val CATEGORY_SECTIONS: Map<Category, List<String>> = mapOf(
-    Category.EXPOSURE to listOf("camera.exposureCompensationEv", "camera.autoExposure", "camera.autoExposureMethod"),
+    Category.EXPOSURE to listOf(
+        "camera.exposureCompensationEv", "camera.autoExposure", "camera.autoExposureMethod", "raw.exposureEv",
+    ),
     Category.TONE_CURVE to listOf("toneCurve", "grade.contrast"),
     Category.SCENE_LATITUDE to listOf("camera.sceneLatitude"),
     Category.CONTRAST_MASK to listOf("contrastMask"),
     Category.RAW_WB to listOf("raw.whiteBalance", "raw.temperature", "raw.tint", "creativeWb"),
     Category.SAT_VIB to listOf("grade.saturation", "grade.vibrance"),
+    Category.SELECTIVE_COLOR to listOf("grade.selectiveColor"),
     Category.PRINT_COLOR to listOf("enlarger.yFilterShift", "enlarger.mFilterShift"),
     Category.COUPLERS to listOf("couplers"),
     Category.FILM_FORMAT to listOf("camera.filmFormatMm"),
@@ -190,12 +219,12 @@ internal val CATEGORY_SECTIONS: Map<Category, List<String>> = mapOf(
     Category.LENS_BLUR to listOf("camera.lensBlurUm"),
     Category.DATE_STAMP to listOf("camera.dateStamp"),
     Category.SCANNER to listOf("scanner"),
-    Category.RAW_CLEANUP to listOf("raw.hotPixels", "raw.chromaNoise"),
+    Category.RAW_CLEANUP to listOf("raw.hotPixels", "raw.chromaNoise", "raw.highlightRecovery"),
     Category.OUTPUT to listOf(
         "output.outputColorSpace", "output.savingCctfEncoding", "output.outputGamutCompress",
-        "output.inputGamutCompress", "grade.gamutCompress",
+        "grade.gamutCompress",
     ),
-    Category.INPUT to listOf("input"),
+    Category.INPUT to listOf("input", "output.inputGamutCompress"),
     Category.EXPERIMENTAL to listOf("experimental"),
     Category.MASKS to listOf("masks"),
 )

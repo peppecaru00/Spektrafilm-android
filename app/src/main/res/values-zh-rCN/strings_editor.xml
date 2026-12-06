@@ -236,7 +236,6 @@
     <string name="editor_input_cctf">应用 CCTF 解码</string>
     <string name="editor_input_cctf_tooltip">应用色彩空间的逆 CCTF 传递函数</string>
     <string name="editor_wb_eyedropper">吸管 — 点按中性色设置白平衡</string>
-    <string name="editor_input_gated_upsampling">MALLETT2019 尚未实现 — 两个选项目前均按 HANATOS2025 渲染。</string>
     <string name="editor_input_spectral_upsampling">光谱上采样</string>
     <string name="editor_input_adaptation_window">hanatos2025 适应窗口</string>
     <string name="editor_input_adaptation_window_tooltip">重建光谱时应用 hanatos2025 带通适应窗口。</string>

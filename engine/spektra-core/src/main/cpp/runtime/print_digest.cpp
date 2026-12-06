@@ -39,15 +39,24 @@ constexpr double kSRGBToXyzD55[3][3] = {
     {0.015618316763516405, 0.099341902396424583, 0.8063581952787553},
 };
 
+// sRGB -> XYZ at D65 with CAT16 (reflectance upsampling's scene illuminant).
+constexpr double kSRGBToXyzD65[3][3] = {
+    {0.4124014165633691, 0.35760215854070154, 0.18047016913986733},
+    {0.2125998903916645, 0.7151984636596778, 0.07220164590270929},
+    {0.01929338559394686, 0.11916503547163665, 0.9502843882781165},
+};
+
 inline double clip01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
 // _rgb_to_tc_b for color_space='sRGB', apply_cctf_decoding=False,
 // reference_illuminant='D55'.
-void srgb_rgb_to_tc_b(const double rgb[3], Vec2* out_tc, double* out_b) {
+void srgb_rgb_to_tc_b(const double rgb[3], Vec2* out_tc, double* out_b,
+                      bool d65 = false) {
+    const double (*kSRGBToXyz)[3] = d65 ? kSRGBToXyzD65 : kSRGBToXyzD55;
     double xyz[3];
     for (int r = 0; r < 3; ++r) {
-        xyz[r] = kSRGBToXyzD55[r][0] * rgb[0] + kSRGBToXyzD55[r][1] * rgb[1] +
-                 kSRGBToXyzD55[r][2] * rgb[2];
+        xyz[r] = kSRGBToXyz[r][0] * rgb[0] + kSRGBToXyz[r][1] * rgb[1] +
+                 kSRGBToXyz[r][2] * rgb[2];
     }
     double b = xyz[0] + xyz[1] + xyz[2];
     double denom = std::fmax(b, 1e-10);
@@ -131,14 +140,14 @@ namespace {
 double exposure_factor_for_gray(const Profile& film, const Profile& print_profile,
                                 const NdArray& filming_tc_lut,
                                 const double* filtered_illuminant, float gamma,
-                                double gray) {
+                                double gray, bool scene_d65) {
     const int S = film.n_samples;  // 81
 
     // 1) Filming midgray: rgb=[gray]*3 -> film raw (sRGB tc transform) -> log10.
     const double rgb_mid[3] = {gray, gray, gray};
     Vec2 tc;
     double b;
-    srgb_rgb_to_tc_b(rgb_mid, &tc, &b);
+    srgb_rgb_to_tc_b(rgb_mid, &tc, &b, scene_d65);
     const int L = filming_tc_lut.shape[0];
     const double scale = static_cast<double>(L - 1);
     double raw[3];
@@ -202,7 +211,8 @@ double compute_midgray_exposure_factor(const Profile& film,
                                        const double* filtered_illuminant,
                                        float gamma, double exposure_compensation_ev,
                                        bool normalize_print_exposure,
-                                       bool print_exposure_compensation) {
+                                       bool print_exposure_compensation,
+                                       bool scene_d65) {
     // Mirror PrintingStage._compute_exposure_factor_midgray (printing.py
     // c1d0e44 L104-118), with the two midgray densities from
     // FilmingStage._compute_density_spectral_midgray_to_balance_print
@@ -222,14 +232,14 @@ double compute_midgray_exposure_factor(const Profile& film,
     // uncompensated gray, so factor_midgray_comp == factor_midgray bit-for-bit and
     // every existing (EV=0) print golden is byte-identical to before.
     const double factor_midgray = exposure_factor_for_gray(
-        film, print_profile, filming_tc_lut, filtered_illuminant, gamma, 0.184);
+        film, print_profile, filming_tc_lut, filtered_illuminant, gamma, 0.184, scene_d65);
 
     double factor_midgray_comp = 1.0;
     if (print_exposure_compensation) {
         const double gray_comp = 0.184 * std::pow(2.0, exposure_compensation_ev);
         factor_midgray_comp = exposure_factor_for_gray(
             film, print_profile, filming_tc_lut, filtered_illuminant, gamma,
-            gray_comp);
+            gray_comp, scene_d65);
     }
 
     if (print_exposure_compensation && !normalize_print_exposure) {

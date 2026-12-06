@@ -51,6 +51,7 @@ internal fun EditorTopBar(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenCamera: () -> Unit,
     /** Opens the Photo info sheet; null while there is no photo to describe (the demo image). */
     onPhotoInfo: (() -> Unit)?,
     /** A rendered photo is on screen: Crop and the view toggles have something to act on. */
@@ -110,6 +111,9 @@ internal fun EditorTopBar(
                 rowWidth = rowWidth,
                 holes = cutoutBand.holes(rowWidth, 64.dp.roundToPx(), rtl),
                 button = 48.dp.roundToPx(),
+                library = LIBRARY_BUTTON_SLOT.roundToPx(),
+                camera = CAMERA_BUTTON_SLOT.roundToPx(),
+                undoRedo = UNDO_REDO_WIDTH.roundToPx(),
                 pillMin = EXPORT_PILL_ICON_WIDTH.roundToPx(),
                 wide = wide,
                 showPill = showPill,
@@ -117,9 +121,9 @@ internal fun EditorTopBar(
         }
         val compareInBar = barPlan.compareInBar
         val pillMaxWidth = barPlan.pillMaxWidth?.let { with(density) { it.toDp() } }
-            // Whatever the row's fixed buttons leave: Library, Undo, Redo, Compare and More
-            // at 48dp each plus the row's 4dp padding. The pill drops its label below that.
-            ?: (maxWidth - 248.dp)
+            // Whatever the row's fixed buttons leave: Library, Camera, the Undo/Redo pair,
+            // Compare and More, plus the row's 4dp padding. The pill drops its label below that.
+            ?: (maxWidth - LIBRARY_BUTTON_SLOT - CAMERA_BUTTON_SLOT - UNDO_REDO_WIDTH - 96.dp - 8.dp)
         CutoutAwareBarRow(
             Modifier
                 .fillMaxWidth()
@@ -128,15 +132,29 @@ internal fun EditorTopBar(
             band = cutoutBand,
             navigation = {
             // The Library is the way back to the shoot: the bar's navigation slot.
+            // 44dp, not 48, so Library, Camera and Undo/Redo fit before a centred cutout.
             TextTooltip(stringResource(R.string.library_title)) {
-                PressIconButton(
-                    onClick = onOpenLibrary,
-                    modifier = Modifier.helpSpot(LocalQuickHelp.current, HelpSpot.LIBRARY),
-                ) {
-                    Icon(
-                        SpectraIcons.SourceImage, contentDescription = stringResource(R.string.library_title),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                    PressIconButton(
+                        onClick = onOpenLibrary,
+                        modifier = Modifier.size(LIBRARY_BUTTON_SLOT).helpSpot(LocalQuickHelp.current, HelpSpot.LIBRARY),
+                    ) {
+                        Icon(
+                            SpectraIcons.SourceImage, contentDescription = stringResource(R.string.library_title),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            // Tonal like the Share half, 40dp so it fits beside Library on a cutout phone.
+            if (barPlan.cameraInBar) TextTooltip(stringResource(R.string.camera_title)) {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                    FilledTonalIconButton(
+                        onClick = onOpenCamera,
+                        modifier = Modifier.size(CAMERA_BUTTON_SLOT),
+                    ) {
+                        Icon(MaterialSymbols.PhotoCamera, contentDescription = stringResource(R.string.camera_title))
+                    }
                 }
             }
             },
@@ -188,26 +206,37 @@ internal fun EditorTopBar(
                 label = "barFade",
             )
             val fade = Modifier.graphicsLayer { alpha = fadeAlpha }
-            HoldIconButton(
-                onClick = onUndo,
-                onHoldStart = onShowHistory,
-                holdLabel = stringResource(R.string.editor_history_title),
-                enabled = canUndo || canRedo,
-                modifier = fade.helpSpot(LocalQuickHelp.current, HelpSpot.UNDO),
+            // Undo and Redo as one connected pair: one bar item, narrower than two buttons.
+            Row(
+                fade.heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    SpectraIcons.Undo, contentDescription = stringResource(R.string.editor_action_undo),
-                    tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                )
-            }
-            Box(fade) {
-                TextTooltip(stringResource(R.string.editor_action_redo)) {
-                    PressIconButton(onClick = onRedo, enabled = canRedo) {
-                        Icon(
-                            SpectraIcons.Redo, contentDescription = stringResource(R.string.editor_action_redo),
-                            tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                        )
-                    }
+                HoldIconButton(
+                    onClick = onUndo,
+                    onHoldStart = onShowHistory,
+                    holdLabel = stringResource(R.string.editor_history_title),
+                    enabled = canUndo || canRedo,
+                    groupShape = connectedShape(0, 2),
+                    groupWidth = UNDO_REDO_HALF,
+                    modifier = Modifier.helpSpot(LocalQuickHelp.current, HelpSpot.UNDO),
+                ) {
+                    Icon(
+                        SpectraIcons.Undo, contentDescription = stringResource(R.string.editor_action_undo),
+                        tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    )
+                }
+                HoldIconButton(
+                    onClick = onRedo,
+                    onHoldStart = null,
+                    enabled = canRedo,
+                    groupShape = connectedShape(1, 2),
+                    groupWidth = UNDO_REDO_HALF,
+                ) {
+                    Icon(
+                        SpectraIcons.Redo, contentDescription = stringResource(R.string.editor_action_redo),
+                        tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    )
                 }
             }
             // Compare: tap for the split view, hold for the original while the finger is down.
@@ -265,6 +294,13 @@ internal fun EditorTopBar(
                         leadingIcon = { Icon(SpectraIcons.OpenPhoto, contentDescription = null) },
                         onClick = { menuOpen = false; onOpenSource() },
                     )
+                    if (!barPlan.cameraInBar) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.camera_title)) },
+                            leadingIcon = { Icon(MaterialSymbols.PhotoCamera, contentDescription = null) },
+                            onClick = { menuOpen = false; onOpenCamera() },
+                        )
+                    }
                     if (!wide) {
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(stringResource(R.string.editor_crop_transform)) },
@@ -357,13 +393,15 @@ private fun ViewToggleItem(
 /** What the editor bar shows so that it fits beside the front camera ([planEditorBar]). */
 internal data class EditorBarPlan(
     val compareInBar: Boolean,
+    /** Camera sits beside Library; it moves into More only if even dropping Compare is not enough. */
+    val cameraInBar: Boolean = true,
     /** Room for the Export pill in px; null when no cutout reaches the bar (plain sizing). */
     val pillMaxWidth: Int?,
 )
 
 /**
  * Plans the compact editor bar around camera cutout [holes] (from [CutoutBand.holes]), all in
- * px: Library at the start; then from the end More, the Export pill (when [showPill]),
+ * px: Library and Camera at the start; then from the end More, the Export pill (when [showPill]),
  * Compare, Redo, Undo, and Crop when [wide]. Keeps Compare in the bar if everything fits
  * with the icon-only pill ([pillMin]), else moves it into More; if nothing helps, keeps it
  * (the row then drops below the cutout and has the full width). The pill gets the widest
@@ -376,28 +414,45 @@ internal fun planEditorBar(
     pillMin: Int,
     wide: Boolean,
     showPill: Boolean,
+    library: Int = button,
+    camera: Int = button,
+    undoRedo: Int = 2 * button,
 ): EditorBarPlan {
     if (holes.isEmpty()) return EditorBarPlan(compareInBar = true, pillMaxWidth = null)
-    fun fits(compareInBar: Boolean, pill: Int): Boolean {
+    fun fits(cameraInBar: Boolean, compareInBar: Boolean, pill: Int): Boolean {
         val actions = buildList {
             if (wide) add(button)
-            add(button); add(button)
+            add(undoRedo)
             if (compareInBar) add(button)
             if (showPill) add(pill)
             add(button)
         }
-        return placeBesideCutout(rowWidth, holes, listOf(button), actions).fits
+        val leading = if (cameraInBar) listOf(library, camera) else listOf(library)
+        return placeBesideCutout(rowWidth, holes, leading, actions).fits
     }
-    val compareInBar = fits(true, pillMin) || !fits(false, pillMin)
-    if (!showPill || !fits(compareInBar, pillMin)) return EditorBarPlan(compareInBar, null)
+    // Compare gives way first, then Camera; if nothing helps, keep both (the row drops below).
+    val (camera, compareInBar) = listOf(true to true, true to false, false to false)
+        .firstOrNull { (cam, cmp) -> fits(cam, cmp, pillMin) } ?: (true to true)
+    if (!showPill || !fits(camera, compareInBar, pillMin)) {
+        return EditorBarPlan(compareInBar, pillMaxWidth = null, cameraInBar = camera)
+    }
     var lo = pillMin
     var hi = rowWidth
     while (lo < hi) {
         val mid = (lo + hi + 1) / 2
-        if (fits(compareInBar, mid)) lo = mid else hi = mid - 1
+        if (fits(camera, compareInBar, mid)) lo = mid else hi = mid - 1
     }
-    return EditorBarPlan(compareInBar, lo)
+    return EditorBarPlan(compareInBar, pillMaxWidth = lo, cameraInBar = camera)
 }
+
+/** The Library button. */
+internal val LIBRARY_BUTTON_SLOT = 44.dp
+/** The tonal Camera button. */
+internal val CAMERA_BUTTON_SLOT = 40.dp
+/** One half of the Undo/Redo pair. */
+internal val UNDO_REDO_HALF = 34.dp
+/** The Undo/Redo pair: two halves and the connected gap. */
+internal val UNDO_REDO_WIDTH = UNDO_REDO_HALF * 2 + CONNECTED_GAP
 
 /** How far Undo, Redo and Compare fade while a slider moves (interaction rules). */
 internal const val BAR_FADE_ALPHA = 0.25f

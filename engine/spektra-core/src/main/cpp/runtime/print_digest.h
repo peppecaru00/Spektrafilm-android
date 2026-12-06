@@ -94,7 +94,8 @@ double compute_midgray_exposure_factor(const Profile& film,
                                        const double* filtered_illuminant,
                                        float gamma, double exposure_compensation_ev,
                                        bool normalize_print_exposure,
-                                       bool print_exposure_compensation);
+                                       bool print_exposure_compensation,
+                                       bool scene_d65 = false);
 
 }  // namespace spk
 

@@ -33,6 +33,7 @@ class StageTaxonomyTest {
         assertTrue("these sections hold no tools: $empty", empty.isEmpty())
         assertEquals(Stage.entries.toSet(), EditorMode.entries.flatMap { stagesOf(it) }.toSet())
         // Looks and Masks are one group each; Edit is the one with section tabs.
+        assertEquals(listOf(Stage.RAW), stagesOf(EditorMode.RAW))
         assertEquals(listOf(Stage.LOOKS), stagesOf(EditorMode.LOOKS))
         assertEquals(listOf(Stage.MASKS), stagesOf(EditorMode.MASKS))
     }
@@ -42,7 +43,7 @@ class StageTaxonomyTest {
         assertEquals(
             listOf(
                 Stage.LIGHT, Stage.COLOR, Stage.FILM, Stage.PRINT,
-                Stage.EFFECTS, Stage.DETAIL, Stage.FRAME, Stage.OUTPUT, Stage.LAB,
+                Stage.EFFECTS, Stage.DETAIL, Stage.FRAME, Stage.LAB,
             ),
             stagesOf(EditorMode.EDIT),
         )
@@ -52,7 +53,8 @@ class StageTaxonomyTest {
     fun aSectionStaysShortEnoughToStack() {
         // A section's tools are stacked in one scrolling panel; past five it stops being a
         // section and becomes the old fourteen-chip pile again.
-        val worst = Stage.entries.maxOf { categoriesOf(it).size }
+        // RAW is one picked tool at a time under tabs, like Looks, so it is not stacked.
+        val worst = stagesOf(EditorMode.EDIT).maxOf { categoriesOf(it).size }
         assertTrue("a section holds $worst tools, which is too many", worst <= 5)
     }
 
@@ -60,7 +62,8 @@ class StageTaxonomyTest {
     fun theBottomBarHoldsThreeModes() {
         // Looks, Edit and Masks, with Crop beside them: a Row with SpaceBetween, not a
         // LazyRow, so it cannot scroll if it overflows.
-        assertEquals(3, EditorMode.entries.size)
+        // RAW, Looks, Edit and Masks (Masks only with "Show all tools"); Frame is the crop action.
+        assertEquals(4, EditorMode.entries.size)
     }
 
     @Test
@@ -79,16 +82,16 @@ class StageTaxonomyTest {
     fun theOpeningToolOfEachSectionIsStable() {
         // Selecting a section scrolls to categoriesOf(section).first(). Pin those so a
         // reordering of the Category enum cannot silently change where each one lands.
+        assertEquals(Category.EXPOSURE, categoriesOf(Stage.RAW).first())
         assertEquals(Category.SIMULATION, categoriesOf(Stage.LOOKS).first())
-        assertEquals(Category.EXPOSURE, categoriesOf(Stage.LIGHT).first())
+        assertEquals(Category.CONTRAST_MASK, categoriesOf(Stage.LIGHT).first())
         assertEquals(Category.RAW_WB, categoriesOf(Stage.COLOR).first())
         assertEquals(Category.FILM_FORMAT, categoriesOf(Stage.FILM).first())
         assertEquals(Category.PRINT_EXPOSURE, categoriesOf(Stage.PRINT).first())
-        assertEquals(Category.GLARE, categoriesOf(Stage.EFFECTS).first())
+        assertEquals(Category.LENS_BLUR, categoriesOf(Stage.EFFECTS).first())
         assertEquals(Category.SCANNER, categoriesOf(Stage.DETAIL).first())
         assertEquals(Category.FRAME, categoriesOf(Stage.FRAME).first())
-        assertEquals(Category.OUTPUT, categoriesOf(Stage.OUTPUT).first())
-        assertEquals(Category.INPUT, categoriesOf(Stage.LAB).first())
+        assertEquals(Category.EXPERIMENTAL, categoriesOf(Stage.LAB).first())
         assertEquals(Category.MASKS, categoriesOf(Stage.MASKS).first())
     }
 
@@ -103,5 +106,20 @@ class StageTaxonomyTest {
         )
         val names = Category.entries.map { it.name }.toSet()
         assertTrue("missing: ${legacy - names}", names.containsAll(legacy))
+    }
+}
+
+class ToolVisibilityTest {
+    @Test
+    fun simplifiedEditorHidesAdvancedToolsButKeepsEverySectionItShows() {
+        val simple = ToolVisibility(showAll = false, isRaw = true)
+        assertTrue(ADVANCED_TOOLS.none(simple::shown))
+        // Every Edit section left in the simplified editor still opens on a tool.
+        val shownSections = stagesOf(EditorMode.EDIT).filter { s -> categoriesOf(s).any(simple::shown) }
+        assertEquals(listOf(Stage.COLOR, Stage.FILM), shownSections)
+        assertTrue(Category.entries.filter { it !in ADVANCED_TOOLS }.all(simple::shown))
+        assertTrue(Category.entries.all(ToolVisibility(showAll = true, isRaw = true)::shown))
+        // RAW cleanup is RAW-only either way.
+        assertTrue(!ToolVisibility(showAll = true, isRaw = false).shown(Category.RAW_CLEANUP))
     }
 }

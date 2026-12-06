@@ -15,6 +15,7 @@ internal data class InteractiveRenderSnapshot(
     val vibrance: Float,
     val gamutCompress: Float,
     val localAdjustments: List<LocalAdjustment>,
+    val selectiveColor: SelectiveColor = SelectiveColor.NONE,
 ) {
     fun paramsForCrop(
         cropFraction: Float,
@@ -69,4 +70,5 @@ internal fun ParamsState.captureInteractiveRenderSnapshot(
     vibrance = vibrance,
     gamutCompress = gamutCompress,
     localAdjustments = localAdjustments.toList(),
+    selectiveColor = selectiveColor,
 )

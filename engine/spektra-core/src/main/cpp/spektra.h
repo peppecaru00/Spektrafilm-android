@@ -54,7 +54,8 @@ typedef enum {
 typedef int (*spk_cancel_check)(void* user_data);
 
 /* RGB→spectral upsampling method (settings.rgb_to_raw_method). */
-typedef enum { SPK_RGB2RAW_HANATOS2025 = 0, SPK_RGB2RAW_MALLETT2019 = 1 } spk_rgb2raw;
+typedef enum { SPK_RGB2RAW_HANATOS2025 = 0, SPK_RGB2RAW_MALLETT2019 = 1,
+               SPK_RGB2RAW_ARCTIC2026BETA04 = 2 } spk_rgb2raw;
 
 /* White-balance mode for RAW import (mirrors the GUI 'import raw' modes). */
 typedef enum {

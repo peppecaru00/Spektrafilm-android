@@ -237,7 +237,6 @@
     <string name="editor_input_cctf">CCTFデコードを適用</string>
     <string name="editor_input_cctf_tooltip">色空間の逆CCTF伝達関数を適用します</string>
     <string name="editor_wb_eyedropper">スポイト：ニュートラルな部分をタップしてホワイトバランスを設定</string>
-    <string name="editor_input_gated_upsampling">MALLETT2019はまだ実装されていません。現在はどちらの選択肢もHANATOS2025でレンダリングされます。</string>
     <string name="editor_input_spectral_upsampling">スペクトルアップサンプリング</string>
     <string name="editor_input_adaptation_window">hanatos2025の順応ウィンドウ</string>
     <string name="editor_input_adaptation_window_tooltip">スペクトルの再構成時にhanatos2025のバンドパス順応ウィンドウを適用します。</string>

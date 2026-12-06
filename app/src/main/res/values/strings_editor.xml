@@ -19,9 +19,9 @@
     <string name="editor_category_glare">Glare</string>
     <string name="editor_category_couplers">Couplers</string>
     <string name="editor_category_preflash">Preflash</string>
-    <string name="editor_category_contrast_mask">Contrast mask</string>
+    <string name="editor_category_contrast_mask">Mask</string>
     <string name="editor_category_experimental">Experimental</string>
-    <string name="editor_category_tone_curve">Tone Curve</string>
+    <string name="editor_category_tone_curve">Curve</string>
     <string name="editor_category_masks">Masks</string>
     <string name="editor_category_display">Display</string>
 
@@ -301,7 +301,6 @@
     <string name="editor_input_cctf">Apply CCTF decoding</string>
     <string name="editor_input_cctf_tooltip">Apply the inverse cctf transfer function of the color space</string>
     <string name="editor_wb_eyedropper">Eyedropper — tap a neutral to set white balance</string>
-    <string name="editor_input_gated_upsampling">MALLETT2019 isn\'t implemented yet — both options currently render as HANATOS2025.</string>
     <string name="editor_input_spectral_upsampling">Spectral upsampling</string>
     <string name="editor_input_adaptation_window">hanatos2025 adaptation window</string>
     <string name="editor_input_adaptation_window_tooltip">Apply the hanatos2025 bandpass adaptation window when reconstructing spectra.</string>
@@ -343,6 +342,10 @@
     <string name="editor_raw_hot_pixels">Hot pixel removal</string>
     <string name="editor_raw_hot_pixels_tooltip">Replaces isolated stuck or hot photosites with their neighbours before demosaicing. Leaves real highlights alone.</string>
     <string name="editor_raw_chroma_noise">Chroma noise reduction</string>
+    <string name="editor_raw_exposure">RAW exposure (EV)</string>
+    <string name="editor_raw_exposure_tooltip">Applied to the sensor data before demosaicing. Darken to keep highlights.</string>
+    <string name="editor_raw_highlight_recovery">Highlight recovery</string>
+    <string name="editor_raw_highlight_recovery_tooltip">Rebuilds clipped highlights from the channels that did not clip and rolls them off smoothly. 0 = off.</string>
     <string name="editor_raw_chroma_noise_tooltip">Smooths colour blotches in shadows and high-ISO shots. Brightness and fine detail are kept; only colour is softened.</string>
 
     <!-- Simulation section (Film / Print / Scanner / Output tabs) -->
@@ -351,6 +354,8 @@
     <string name="editor_sim_film_profile">Film profile</string>
     <string name="editor_sim_view_film_curves">View film profile curves</string>
     <string name="editor_sim_camera_ev">Camera compensation EV</string>
+    <!-- Shown instead when auto-exposure is off: the EV is then the whole camera exposure. -->
+    <string name="editor_sim_camera_exposure_ev">Camera exposure EV</string>
     <string name="editor_sim_camera_ev_tooltip">Add a bias to the auto-exposure of the camera</string>
     <string name="editor_sim_film_format">Film format mm</string>
     <string name="editor_sim_film_format_tooltip">Long edge of the film format in mm (8, 16, 35, 60, 120)</string>
@@ -683,6 +688,10 @@
     <string name="editor_msg_save_dialog_failed">Couldn\'t open the save dialog. Try again.</string>
     <string name="editor_msg_wb_sample_failed">Couldn\'t read white balance there. Tap another spot.</string>
     <!-- 2026-11-08 tool regroup: modes, Edit sections and the split tools. -->
+    <string name="editor_mode_raw">RAW</string>
+    <string name="editor_mode_raw_hint">Exposure, highlights and how the photo is developed</string>
+    <string name="editor_mode_frame">Frame</string>
+    <string name="editor_mode_frame_hint">Crop, straighten and the film border</string>
     <string name="editor_mode_looks">Looks</string>
     <string name="editor_mode_looks_hint">Start from a film stock, a paper and a preset</string>
     <string name="editor_mode_edit">Edit</string>
@@ -709,21 +718,35 @@
     <string name="editor_section_lab_hint">Spectral input and experimental curves</string>
     <string name="editor_category_paper">Paper</string>
     <string name="editor_category_exposure">Exposure</string>
-    <string name="editor_category_scene_latitude">Highlights &amp; shadows</string>
+    <string name="editor_category_scene_latitude">Range</string>
     <string name="editor_category_sat_vib">Saturation</string>
+    <string name="editor_category_selective_color">HSL</string>
     <string name="editor_category_print_color">Print color</string>
     <string name="editor_category_film_format">Film format</string>
-    <string name="editor_category_camera_diffusion">Diffusion filter</string>
-    <string name="editor_category_print_exposure">Print exposure</string>
-    <string name="editor_category_enlarger">Enlarger lens</string>
+    <string name="editor_category_camera_diffusion">Diffusion</string>
+    <string name="editor_category_print_exposure">Print</string>
+    <string name="editor_category_enlarger">Enlarger</string>
     <string name="editor_category_lens_blur">Lens blur</string>
     <string name="editor_category_date_stamp">Date stamp</string>
     <string name="editor_category_scanner">Scan</string>
-    <string name="editor_category_raw_cleanup">RAW cleanup</string>
+    <string name="editor_category_raw_cleanup">Cleanup</string>
     <string name="editor_category_frame">Frame</string>
     <string name="editor_hint_exposure">Camera exposure and auto-exposure</string>
     <string name="editor_hint_scene_latitude">Hold detail in bright highlights and deep shadows before the film</string>
     <string name="editor_hint_sat_vib">Saturation and vibrance of the final image</string>
+    <string name="editor_hint_selective_color">Hue, saturation and brightness of one colour range</string>
+    <string name="editor_selective_red">Red</string>
+    <string name="editor_selective_orange">Orange</string>
+    <string name="editor_selective_yellow">Yellow</string>
+    <string name="editor_selective_green">Green</string>
+    <string name="editor_selective_aqua">Aqua</string>
+    <string name="editor_selective_blue">Blue</string>
+    <string name="editor_selective_purple">Purple</string>
+    <string name="editor_selective_magenta">Magenta</string>
+    <string name="editor_selective_hue">Hue</string>
+    <string name="editor_selective_hue_tooltip">Shifts the picked colour toward its neighbours, up to 30 degrees either way.</string>
+    <string name="editor_selective_saturation">Saturation</string>
+    <string name="editor_selective_luminance">Luminance</string>
     <string name="editor_hint_print_color">Enlarger yellow and magenta filtration</string>
     <string name="editor_hint_film_format">Frame size, which scales grain and halation</string>
     <string name="editor_hint_camera_diffusion">A diffusion filter on the camera lens</string>

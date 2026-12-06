@@ -154,6 +154,7 @@ internal fun startEditorExport(
         val exportSaturation = state.saturation
         val exportVibrance = state.vibrance
         val exportGamutCompress = state.gamutCompress
+        val exportSelectiveColor = state.selectiveColor
         // Skin masks are bound here, once, to the field found for this photo; the cache key below
         // names that field so an export with skin found never reuses one rendered without it.
         val exportSkin = SkinFields.current()
@@ -170,6 +171,7 @@ internal fun startEditorExport(
             exportCctf, exportSaturation, exportVibrance,
             exportGamutCompress, state.localAdjustments.toList(),
             skinField = if (state.localAdjustments.any { it.mask.hasSemantic }) exportSkin?.fingerprint ?: "none" else null,
+            selectiveColor = exportSelectiveColor,
         )
         val launched = ExportWorkRuntime.launch(
             context = exportContext,
@@ -411,6 +413,7 @@ internal fun startEditorExport(
                                     exportVibrance,
                                     exportGamutCompress,
                                     exportAdjustments,
+                                    selectiveColor = exportSelectiveColor,
                                 )
                                 // Take ownership immediately. If downscaling or any
                                 // pre-commit step throws, the outer failure path recycles it.
@@ -485,7 +488,7 @@ internal fun startEditorExport(
                                     ColorGrade.applyInPlace(
                                         lease.data, res.width, res.height, res.colorSpace,
                                         exportCctf, exportSaturation, exportVibrance,
-                                        exportGamutCompress,
+                                        exportGamutCompress, exportSelectiveColor,
                                     )
                                     MaskCompositor.applyInPlace(
                                         lease.data, res.width, res.height, res.colorSpace,

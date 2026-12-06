@@ -1,36 +1,63 @@
 /*
- * Spektrafilm for Android — dropdown pickers. GPLv3.
+ * Spektrafilm for Android — option pickers. GPLv3.
  * Film modeling powered by spektrafilm.
  *
- * Plain and grouped dropdowns and the profile-option grouping. Split out of Widgets.kt (#273).
+ * Every one-of-N choice is a label over one scrollable row of chips (they replaced the
+ * exposed dropdown menus: the options are visible without a tap, and a row is shorter than
+ * a text field). Names kept as Dropdown / GroupedDropdown so callers did not change.
  */
 package com.spectrafilm.app
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** A read-only exposed dropdown for a list of options. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** One row of single-select chips, scrolled so the selected one is in view. */
+@Composable
+fun <T> ChipSelector(
+    selected: T,
+    options: List<T>,
+    display: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
+    LaunchedEffect(selectedIndex) {
+        val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+        if (selectedIndex !in visible) listState.animateScrollToItem(selectedIndex)
+    }
+    LazyRow(
+        state = listState,
+        modifier = modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(options) { _, opt ->
+            FilterChip(
+                selected = opt == selected,
+                onClick = { onSelect(opt) },
+                label = { Text(display(opt)) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
+        }
+    }
+}
+
+/** A labelled one-of-N picker. */
 @Composable
 fun <T> Dropdown(
     label: String,
@@ -40,28 +67,9 @@ fun <T> Dropdown(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
-        modifier = modifier,
-    ) {
-        OutlinedTextField(
-            value = display(selected),
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { opt ->
-                DropdownMenuItem(
-                    text = { Text(display(opt)) },
-                    onClick = { onSelect(opt); expanded = false },
-                )
-            }
-        }
+    Column(modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ChipSelector(selected, options, display, onSelect)
     }
 }
 
@@ -89,12 +97,9 @@ fun List<ProfileOption>.toGroups(): List<DropdownGroup> {
 }
 
 /**
- * A read-only exposed dropdown whose options are organized under non-selectable group
- * headers. The field shows the label of the currently selected id (falling back to the
- * raw id when it isn't among the options). Used for built-in presets and for the
- * catalog-grouped film/print profile pickers.
+ * A labelled picker over grouped options (presets, film/print profiles). The groups are
+ * flattened in order into one chip row; an id that is not among the options selects nothing.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupedDropdown(
     label: String,
@@ -103,65 +108,13 @@ fun GroupedDropdown(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = remember(selectedId, groups) {
-        groups.firstNotNullOfOrNull { g -> g.options.firstOrNull { it.id == selectedId }?.label } ?: selectedId
-    }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
+    val options = groups.flatMap { it.options }
+    Dropdown(
+        label = label,
+        selected = options.firstOrNull { it.id == selectedId },
+        options = options,
+        display = { it?.label ?: "" },
+        onSelect = { it?.let { o -> onSelect(o.id) } },
         modifier = modifier,
-    ) {
-        OutlinedTextField(
-            value = selectedLabel,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            groups.forEachIndexed { gi, group ->
-                if (group.title.isNotBlank()) {
-                    Text(
-                        group.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(start = 16.dp, top = if (gi == 0) 8.dp else 12.dp, bottom = 4.dp)
-                            .semantics { heading() },
-                    )
-                }
-                group.options.forEach { opt ->
-                    val detail = opt.spec.takeIf { it.isNotBlank() }
-                    val note = opt.summary.takeIf { it.isNotBlank() }
-                    DropdownMenuItem(
-                        text = {
-                            // Merged so TalkBack reads "Kodak Portra 400, ISO 400, Daylight,
-                            // <character note>" as one item rather than three fragments.
-                            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                                Text(opt.label)
-                                if (detail != null) {
-                                    Text(
-                                        detail,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                if (note != null) {
-                                    Text(
-                                        note,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 1.dp),
-                                    )
-                                }
-                            }
-                        },
-                        onClick = { onSelect(opt.id); expanded = false },
-                    )
-                }
-            }
-        }
-    }
+    )
 }

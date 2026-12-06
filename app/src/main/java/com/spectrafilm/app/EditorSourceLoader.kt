@@ -64,6 +64,8 @@ internal class EditorSourceLoader(
             filmProfile = state.filmProfile,
             rawHotPixels = state.rawHotPixels,
             rawChromaNoise = state.rawChromaNoise,
+            rawHighlightRecovery = state.rawHighlightRecovery,
+            rawExposureEv = state.rawExposureEv,
             straightenDegrees = state.straightenDegrees,
         )
     }
@@ -96,6 +98,8 @@ internal class EditorSourceLoader(
                 maxEdge = maxEdge,
                 hotPixels = decode.rawHotPixels,
                 chromaNoise = decode.rawChromaNoise,
+                highlightRecovery = decode.rawHighlightRecovery,
+                exposureEv = decode.rawExposureEv,
                 straightenDegrees = decode.straightenDegrees,
             )
             // Begin publication authority in the same main-thread turn as the snapshot. An

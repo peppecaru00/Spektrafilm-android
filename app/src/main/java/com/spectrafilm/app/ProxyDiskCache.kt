@@ -200,6 +200,12 @@ internal object ProxyDiskCache {
             if (request.chromaNoise > 0f) {
                 append("cnr=").append(request.chromaNoise.toRawBits()).append('\n')
             }
+            if (request.highlightRecovery > 0f) {
+                append("hlr=").append(request.highlightRecovery.toRawBits()).append('\n')
+            }
+            if (request.exposureEv != 0f) {
+                append("rev=").append(request.exposureEv.toRawBits()).append('\n')
+            }
             // Straighten likewise only when non-zero.
             if (request.straightenDegrees != 0f) {
                 append("str=").append(request.straightenDegrees.toRawBits()).append('\n')

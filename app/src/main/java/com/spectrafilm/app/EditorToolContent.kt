@@ -148,6 +148,7 @@ internal fun ColumnScope.EditorToolContent(
         Category.GLARE -> GlareSection(state)
         Category.EXPERIMENTAL -> ExperimentalSection(state)
         Category.TONE_CURVE -> ToneCurveSection(state, preview)
+        Category.SELECTIVE_COLOR -> SelectiveColorSection(state)
         Category.MASKS -> MasksSection(
             state,
             selectedIndex = toolUi.maskIndex,

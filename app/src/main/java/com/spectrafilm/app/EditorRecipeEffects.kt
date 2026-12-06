@@ -35,6 +35,8 @@ internal suspend fun CoroutineScope.runRecipeRestore(
     recipeAccessState: MutableState<EditorRecipeAccess>,
     statusState: MutableState<String>,
     offerPreviousEdit: suspend () -> Unit = {},
+    /** The look a Spektrafilm camera RAW was shot with ([CameraLookTag]), for its first open. */
+    cameraLook: suspend () -> BuiltInPreset? = { null },
 ) {
     val snackbarHost = screen.snackbarHost
     val hasRecipeState = screen.hasRecipeState
@@ -132,10 +134,18 @@ internal suspend fun CoroutineScope.runRecipeRestore(
                 rotation = SourceRotation.NONE
                 previewTick++
             }
-            // A photo opened for the first time: offer the previous photo's look once.
-            // Launched so the snackbar's wait doesn't hold up the restore; a new source
-            // restarts this effect, which cancels a stale offer with it.
-            if (sourceChanged && !preserveSessionCursor) launch { offerPreviousEdit() }
+            // Shot in our camera with a look: open it in that look. Otherwise, a photo opened
+            // for the first time: offer the previous photo's look once. Launched so the
+            // snackbar's wait doesn't hold up the restore; a new source restarts this effect,
+            // which cancels a stale offer with it.
+            val shotLook = if (sourceChanged && !preserveSessionCursor) cameraLook() else null
+            if (shotLook != null) {
+                BuiltInPresets.apply(shotLook, state)
+                previewTick++
+                status = ctx.getString(R.string.editor_status_applied_builtin, shotLook.name)
+            } else if (sourceChanged && !preserveSessionCursor) {
+                launch { offerPreviousEdit() }
+            }
         }
         is RecipeReadResult.Unsupported -> {
             hasRecipe = true

@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <vector>
 
 #include "gpu/vulkan_compute.h"
@@ -192,16 +193,28 @@ constexpr double kProPhotoToXyzD55[3][3] = {
     {0.0008785229438793953, 0.0012166783269637077, 0.9190442562432091},
 };
 
+// Same projection under D65 with CAT16, for the reflectance LUT (arctic2026beta04,
+// scene_illuminant D65). colour.RGB_to_XYZ(..., illuminant=_illuminant_to_xy('D65'),
+// chromatic_adaptation_transform='CAT16') from the desktop oracle.
+constexpr double kProPhotoToXyzD65[3][3] = {
+    {0.7777712519995311, 0.1052835928358988, 0.06727115109103911},
+    {0.28560664859922064, 0.7159089256268678, -0.0015146984840328328},
+    {0.004016074603869102, 0.010668016091591204, 1.073850141779011},
+};
+// _illuminant_to_xy('D65') (the CIE D65 SPD integrated against the 1931 CMFs).
+constexpr double kD65WhiteXy[2] = {0.3127205251723142, 0.32903068500484106};
+
 inline double clip01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
 // _rgb_to_tc_b for color_space='ProPhoto RGB', apply_cctf_decoding=False,
-// reference_illuminant='D55'. Mirrors kernels rgb_to_tc_b but with the
-// ProPhoto matrix.
-void prophoto_rgb_to_tc_b(const double rgb[3], Vec2* out_tc, double* out_b) {
+// reference_illuminant='D55' (or D65/CAT16 when d65). Mirrors kernels
+// rgb_to_tc_b but with the ProPhoto matrix.
+void prophoto_rgb_to_tc_b(const double rgb[3], Vec2* out_tc, double* out_b,
+                          bool d65 = false) {
+    const double (*M)[3] = d65 ? kProPhotoToXyzD65 : kProPhotoToXyzD55;
     double xyz[3];
     for (int r = 0; r < 3; ++r) {
-        xyz[r] = kProPhotoToXyzD55[r][0] * rgb[0] + kProPhotoToXyzD55[r][1] * rgb[1] +
-                 kProPhotoToXyzD55[r][2] * rgb[2];
+        xyz[r] = M[r][0] * rgb[0] + M[r][1] * rgb[1] + M[r][2] * rgb[2];
     }
     double b = xyz[0] + xyz[1] + xyz[2];
     double denom = std::fmax(b, 1e-10);
@@ -395,31 +408,11 @@ NdArray blur_spectra_lut_spectral(const NdArray& lut, double sigma) {
     return out;
 }
 
-}  // namespace
-
-NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut_in,
-                             const double* illuminant,
-                             float spectral_gaussian_blur, bool apply_window,
-                             bool apply_surface, const float* filter_uv,
-                             const float* filter_ir,
-                             InputGamutCompress input_gamut_compress,
-                             double in_gamut_knee_threshold,
-                             double in_gamut_knee_limit,
-                             double in_gamut_knee_power) {
-    // Optional spectral-domain blur of the spectra LUT (default 0 -> no-op). Done
-    // up front, before the sensitivity contraction, matching upstream
-    // compute_hanatos2025_tc_lut.
-    NdArray spectra_lut_blurred;
-    const bool do_blur = spectral_gaussian_blur > 0.0f;
-    if (do_blur) {
-        spectra_lut_blurred =
-            blur_spectra_lut_spectral(spectra_lut_in,
-                                      static_cast<double>(spectral_gaussian_blur));
-    }
-    const NdArray& spectra_lut = do_blur ? spectra_lut_blurred : spectra_lut_in;
-
-    int S = film.n_samples;  // 81
-    // sensitivity = nan_to_num(10**log_sensitivity)  (S,3)
+// sensitivity = nan_to_num(10**log_sensitivity) (S,3), with the camera UV/IR
+// band-pass folded in when active.
+std::vector<double> film_sensitivity(const Profile& film, const double* illuminant,
+                                     const float* filter_uv, const float* filter_ir) {
+    int S = film.n_samples;
     std::vector<double> sens(static_cast<size_t>(S) * 3);
     for (int s = 0; s < S; ++s)
         for (int c = 0; c < 3; ++c) {
@@ -458,6 +451,34 @@ NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut_in,
             for (int c = 0; c < 3; ++c)
                 sens[s * 3 + c] *= band[s] / bnorm[c];
     }
+    return sens;
+}
+
+}  // namespace
+
+NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut_in,
+                             const double* illuminant,
+                             float spectral_gaussian_blur, bool apply_window,
+                             bool apply_surface, const float* filter_uv,
+                             const float* filter_ir,
+                             InputGamutCompress input_gamut_compress,
+                             double in_gamut_knee_threshold,
+                             double in_gamut_knee_limit,
+                             double in_gamut_knee_power) {
+    // Optional spectral-domain blur of the spectra LUT (default 0 -> no-op). Done
+    // up front, before the sensitivity contraction, matching upstream
+    // compute_hanatos2025_tc_lut.
+    NdArray spectra_lut_blurred;
+    const bool do_blur = spectral_gaussian_blur > 0.0f;
+    if (do_blur) {
+        spectra_lut_blurred =
+            blur_spectra_lut_spectral(spectra_lut_in,
+                                      static_cast<double>(spectral_gaussian_blur));
+    }
+    const NdArray& spectra_lut = do_blur ? spectra_lut_blurred : spectra_lut_in;
+
+    int S = film.n_samples;  // 81
+    std::vector<double> sens = film_sensitivity(film, illuminant, filter_uv, filter_ir);
 
     // Per-channel sensitivity weights folded into the spectra contraction. When
     // apply_window is on, this is sens[s,c]*window[s]/norm[c] (white-balance-
@@ -573,6 +594,44 @@ NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut_in,
     return tc_lut;
 }
 
+NdArray build_reflectance_tc_lut(const Profile& film, const NdArray& lut,
+                                 const double* illuminant, const float* filter_uv,
+                                 const float* filter_ir,
+                                 InputGamutCompress input_gamut_compress) {
+    const int S = film.n_samples;
+    const std::vector<double> sens = film_sensitivity(film, illuminant, filter_uv, filter_ir);
+    const int L = lut.shape[0];
+    const int Ssl = lut.shape[2];
+    if (Ssl != S) throw std::runtime_error("reflectance LUT band count != profile samples");
+    // Relit sensitivity weights: E_ref[s] * sens[s,c].
+    std::vector<double> sw(static_cast<size_t>(S) * 3);
+    for (int s = 0; s < S; ++s)
+        for (int c = 0; c < 3; ++c) sw[s * 3 + c] = illuminant[s] * sens[s * 3 + c];
+
+    NdArray tc_lut;
+    tc_lut.shape = {L, L, 3};
+    tc_lut.data.assign(static_cast<size_t>(L) * L * 3, 0.0);
+    for (size_t cell = 0; cell < static_cast<size_t>(L) * L; ++cell) {
+        const double* spec = &lut.data[cell * Ssl];
+        double* o = &tc_lut.data[cell * 3];
+        for (int s = 0; s < S; ++s)
+            for (int c = 0; c < 3; ++c) o[c] += spec[s] * sw[s * 3 + c];
+    }
+
+    // Normalise on the LUT's own neutral at the D65 white (gray -> (1,1,1) raw).
+    const Vec2 wtc = tri2quad(Vec2{kD65WhiteXy[0], kD65WhiteXy[1]});
+    std::vector<double> neutral(static_cast<size_t>(S));
+    cubic_interp_lut_at_2d(lut, wtc.x * (L - 1), wtc.y * (L - 1), neutral.data());
+    double raw_neutral[3] = {0, 0, 0};
+    for (int s = 0; s < S; ++s)
+        for (int c = 0; c < 3; ++c) raw_neutral[c] += neutral[s] * sw[s * 3 + c];
+    for (size_t k = 0; k < tc_lut.data.size(); ++k) tc_lut.data[k] /= raw_neutral[k % 3];
+
+    if (input_gamut_compress == InputGamutCompress::kXy)
+        remap_tc_lut_for_compression(tc_lut, kD65WhiteXy, 0.0, 1.0, 6.0);
+    return tc_lut;
+}
+
 namespace {
 
 // Pixel sources for expose(). Each returns the float64 RGB triple for pixel p.
@@ -669,7 +728,8 @@ void expose_impl(const Src& src, int width, int height,
     const bool banded_diffusion = params.diffusion_filter.active &&
                                   params.diffusion_filter.band_far != nullptr;
     const bool gpu_expose_ok =
-        params.allow_gpu_filming && !measure_boost_max && !banded_diffusion &&
+        params.allow_gpu_filming && !params.scene_d65 &&  // GPU projects D55 only
+        !measure_boost_max && !banded_diffusion &&
         !params.scene_latitude.engaged() &&  // the GPU expose has no latitude stage
         !params.date_stamp.engaged() &&      // ...and no date-back imprint
         tc_lut.shape.size() == 3 &&
@@ -694,7 +754,7 @@ void expose_impl(const Src& src, int width, int height,
                 src.load(p, in);
                 Vec2 tc;
                 double b;
-                prophoto_rgb_to_tc_b(in, &tc, &b);
+                prophoto_rgb_to_tc_b(in, &tc, &b, params.scene_d65);
                 double rr[3];
                 cubic_interp_lut_at_2d(tc_lut, tc.x * scale, tc.y * scale, rr);
                 for (int c = 0; c < 3; ++c) {
@@ -732,7 +792,7 @@ void expose_impl(const Src& src, int width, int height,
             src.load(p, in);
             Vec2 tc;
             double b;
-            prophoto_rgb_to_tc_b(in, &tc, &b);
+            prophoto_rgb_to_tc_b(in, &tc, &b, params.scene_d65);
             double rr[3];
             cubic_interp_lut_at_2d(tc_lut, tc.x * scale, tc.y * scale, rr);
             for (int c = 0; c < 3; ++c) raw[p * 3 + c] = rr[c] * b * exp_mult;

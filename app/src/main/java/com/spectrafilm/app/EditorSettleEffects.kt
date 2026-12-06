@@ -61,10 +61,11 @@ internal fun EditorSettleEffects(
     LaunchedEffect(snapshot, recipeKey, recipeReady, defaultsJson, rotation,
         recipeAccess,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
-        state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,
+        state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
+        state.straightenDegrees,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
-        state.saturation, state.vibrance, state.gamutCompress) {
+        state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) {
         runRecipeAutosave(
             ctx = ctx,
             state = state,
@@ -104,10 +105,11 @@ internal fun EditorSettleEffects(
     // undid more than the user did.
     LaunchedEffect(snapshot, recipeKey, recipeReady, rotation,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
-        state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,
+        state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
+        state.straightenDegrees,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
-        state.saturation, state.vibrance, state.gamutCompress) {
+        state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) {
         if (!recipeReady) return@LaunchedEffect
         delay(500)
         // settleDecision (unit-tested in EditHistoryTest) handles the subtle case where a

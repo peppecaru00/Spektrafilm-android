@@ -241,7 +241,6 @@
     <string name="editor_input_cctf">Aplicar decodificación CCTF</string>
     <string name="editor_input_cctf_tooltip">Aplica la función de transferencia CCTF inversa del espacio de color</string>
     <string name="editor_wb_eyedropper">Cuentagotas: toca un neutro para ajustar el balance de blancos</string>
-    <string name="editor_input_gated_upsampling">MALLETT2019 aún no está implementado; ambas opciones se renderizan actualmente como HANATOS2025.</string>
     <string name="editor_input_spectral_upsampling">Reconstrucción espectral</string>
     <string name="editor_input_adaptation_window">Ventana de adaptación hanatos2025</string>
     <string name="editor_input_adaptation_window_tooltip">Aplica la ventana de adaptación pasabanda de hanatos2025 al reconstruir los espectros.</string>

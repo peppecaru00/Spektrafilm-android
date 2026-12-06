@@ -16,7 +16,7 @@ internal object OperationalParamLimits {
     val SPECTRAL_GAUSSIAN_BLUR = 0f..20f
     val UPSCALE_FACTOR = 0f..4f
     val UPSCALE_NON_ZERO_FACTOR = 0.5f..4f
-    val FILM_FORMAT_MM = 8f..120f
+    val FILM_FORMAT_MM = 4f..130f
     val GRAIN_PARTICLE_AREA_UM2 = 0.2f..2f
     val GRAIN_PARTICLE_SCALE = 0.1f..5f
     val GRAIN_PARTICLE_SCALE_LAYERS = 0.25f..5f

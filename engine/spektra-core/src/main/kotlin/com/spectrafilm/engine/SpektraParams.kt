@@ -47,7 +47,7 @@ enum class OutputGamutCompress { LEGACY_CLIP, OFF, ACES_RGC, OKLCH, OKLRAB, JZAZ
 enum class InputGamutCompress { OFF, XY }
 
 /** RGB→spectral upsampling method, mirrors settings.rgb_to_raw_method. */
-enum class Rgb2Raw { HANATOS2025, MALLETT2019 }
+enum class Rgb2Raw { HANATOS2025, MALLETT2019, ARCTIC2026BETA04 }
 
 /** White-balance mode for RAW import (GUI 'import raw'). */
 enum class WhiteBalance { AS_SHOT, DAYLIGHT, TUNGSTEN, CUSTOM }

@@ -28,17 +28,5 @@
     <string name="widget_numeric_entry_range_hint">Saisissez une valeur entre %1$s et %2$s.</string>
     <string name="widget_numeric_entry_set">Valider</string>
     <string name="widget_numeric_entry_cancel">Annuler</string>
-    <string name="widget_ae_drag_handle">Poignée de déplacement</string>
-    <string name="widget_ae_dismiss_menu">Fermer le menu de mesure</string>
-    <string name="widget_ae_metering_method">Mode de mesure</string>
-    <string name="widget_ae_off_manual">Désactivée / Manuel</string>
     <string name="widget_ae_description">Exposition automatique</string>
-    <string name="widget_ae_state_on">Activée, %1$s</string>
-    <string name="widget_ae_state_off">Désactivée, exposition manuelle</string>
-    <string name="widget_ae_choose_method">choisir le mode de mesure</string>
-    <string name="widget_ae_turn_on">activer et choisir le mode de mesure</string>
-    <string name="widget_ae_tooltip">Exposition automatique : touchez pour choisir un mode de mesure, ou balayez vers le haut pour développer. Désactivée, l’exposition est entièrement manuelle.</string>
-    <string name="widget_ae_button_on">"Auto  ·  %1$s"</string>
-    <string name="widget_ae_button_off">Auto</string>
-    <string name="widget_ae_manual_exposure">Exposition manuelle</string>
 </resources>

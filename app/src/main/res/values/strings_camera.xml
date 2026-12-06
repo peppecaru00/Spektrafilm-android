@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_title">Camera</string>
+    <string name="camera_close">Close camera</string>
+    <string name="camera_permission_needed">Spektrafilm needs the camera to shoot RAW photos.</string>
+    <string name="camera_permission_grant">Allow camera</string>
+    <string name="camera_error">Camera error: %1$s</string>
+    <string name="camera_look_none">No look</string>
+    <string name="camera_auto">Auto</string>
+    <string name="camera_focus">Focus</string>
+    <string name="camera_focus_distance">Focus (diopters)</string>
+    <string name="camera_shutter">Shutter</string>
+    <string name="camera_ev">Exposure compensation</string>
+    <string name="camera_last_shot">Last shot</string>
+</resources>

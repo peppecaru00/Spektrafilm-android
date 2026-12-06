@@ -24,6 +24,10 @@ interface SettingsStore {
     var dynamicColor: Boolean
     /** Hide the status and navigation bars while editing (swipe from an edge shows them). */
     var fullScreenEditing: Boolean
+    /** Offer every editor tool, not only the simplified set (ADVANCED_TOOLS). Default off. */
+    var showAllTools: Boolean
+        get() = false
+        set(@Suppress("UNUSED_PARAMETER") v) {}
     var defaultOutputColorSpace: ColorSpace
     var previewMaxSize: Int
     var previewMaxSizeAuto: Boolean
@@ -57,6 +61,7 @@ internal data class SettingsUiState(
     val exportQuality: Int,
     val keepGps: Boolean,
     val exportBorder: FilmBorder,
+    val showAllTools: Boolean = false,
 ) {
     /** JPEG quality only means something for the JPEG-based formats. */
     val showsQuality: Boolean
@@ -67,6 +72,7 @@ internal sealed interface SettingsAction {
     data class SetTheme(val value: ThemeMode) : SettingsAction
     data class SetDynamicColor(val value: Boolean) : SettingsAction
     data class SetFullScreenEditing(val value: Boolean) : SettingsAction
+    data class SetShowAllTools(val value: Boolean) : SettingsAction
     data class SetOutputColorSpace(val value: ColorSpace) : SettingsAction
     data class SetPreviewAuto(val value: Boolean) : SettingsAction
     data class SetPreviewMaxSize(val value: Int) : SettingsAction
@@ -93,6 +99,7 @@ internal class SettingsViewModel(
             is SettingsAction.SetTheme -> store.theme = action.value
             is SettingsAction.SetDynamicColor -> store.dynamicColor = action.value
             is SettingsAction.SetFullScreenEditing -> store.fullScreenEditing = action.value
+            is SettingsAction.SetShowAllTools -> store.showAllTools = action.value
             is SettingsAction.SetOutputColorSpace -> store.defaultOutputColorSpace = action.value
             is SettingsAction.SetPreviewAuto -> store.previewMaxSizeAuto = action.value
             is SettingsAction.SetPreviewMaxSize -> store.previewMaxSize = action.value
@@ -115,6 +122,7 @@ internal class SettingsViewModel(
         theme = store.theme,
         dynamicColor = store.dynamicColor,
         fullScreenEditing = store.fullScreenEditing,
+        showAllTools = store.showAllTools,
         outputColorSpace = store.defaultOutputColorSpace,
         previewMaxSize = store.previewMaxSize,
         previewAuto = store.previewMaxSizeAuto,

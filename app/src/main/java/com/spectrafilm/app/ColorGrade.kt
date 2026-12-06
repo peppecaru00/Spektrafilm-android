@@ -47,10 +47,12 @@ object ColorGrade {
         saturation: Float,
         vibrance: Float,
         gamutCompress: Float = 0f,
+        selectiveColor: SelectiveColor = SelectiveColor.NONE,
     ) {
         val chroma = isActive(saturation, vibrance)
         val gamut = GamutCompress.isActive(gamutCompress)
-        if (!chroma && !gamut) return
+        val selective = selectiveColor.isActive
+        if (!chroma && !gamut && !selective) return
         val sat = saturation / 100f
         val vib = vibrance / 100f
         val f = data.order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -77,6 +79,11 @@ object ColorGrade {
                 // (1+sat)·(1+vib·exp(-C/C0)), preserving lightness + hue. Neutral → a=b=0 (rows sum to 1).
                 rgb[0] = rl; rgb[1] = gl; rgb[2] = bl
                 Oklab.scaleChromaLinear(rgb, sat, vib)
+                r2 = rgb[0]; g2 = rgb[1]; b2 = rgb[2]
+            }
+            if (selective) {
+                rgb[0] = r2; rgb[1] = g2; rgb[2] = b2
+                selectiveColor.applyLinear(rgb)
                 r2 = rgb[0]; g2 = rgb[1]; b2 = rgb[2]
             }
 

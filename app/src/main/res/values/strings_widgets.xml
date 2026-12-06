@@ -44,18 +44,7 @@
     <string name="widget_numeric_entry_cancel">Cancel</string>
 
     <!-- AutoExposureControl / metering-method popup -->
-    <string name="widget_ae_drag_handle">Drag handle</string>
-    <string name="widget_ae_dismiss_menu">Close metering menu</string>
-    <string name="widget_ae_metering_method">Metering method</string>
-    <string name="widget_ae_off_manual">Off / Manual</string>
     <string name="widget_ae_description">Auto-exposure</string>
-    <string name="widget_ae_state_on">On, %1$s</string>
-    <string name="widget_ae_state_off">Off, manual exposure</string>
-    <string name="widget_ae_choose_method">choose metering method</string>
-    <string name="widget_ae_turn_on">turn on and choose metering method</string>
-    <string name="widget_ae_tooltip">Auto-exposure: tap to choose a metering pattern, or swipe up to expand. When off, exposure is fully manual.</string>
     <!-- Quoted so aapt keeps the double spaces around the middle dot. -->
-    <string name="widget_ae_button_on">"Auto  ·  %1$s"</string>
-    <string name="widget_ae_button_off">Auto</string>
-    <string name="widget_ae_manual_exposure">Manual exposure</string>
+    <string name="widget_info_toggle">About %1$s</string>
 </resources>

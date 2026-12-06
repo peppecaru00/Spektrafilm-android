@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -202,12 +203,15 @@ internal fun PressIconButton(
 @Composable
 internal fun HoldIconButton(
     onClick: () -> Unit,
-    onHoldStart: () -> Unit,
+    onHoldStart: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onHoldEnd: () -> Unit = {},
     holdLabel: String? = null,
     clickLabel: String? = null,
     enabled: Boolean = true,
+    /** Set for a half of a connected group: draws [groupWidth] x 40dp in this shape, filled. */
+    groupShape: Shape? = null,
+    groupWidth: Dp = 40.dp,
     content: @Composable () -> Unit,
 ) {
     // combinedClickable, not raw pointer gestures, so the button keeps keyboard / D-pad
@@ -233,11 +237,11 @@ internal fun HoldIconButton(
         onDispose { if (held) { held = false; holdEnd.value() } }
     }
     Box(
-        modifier
-            .minimumInteractiveComponentSize()
-            .size(40.dp)
+        // A group half keeps its narrow layout; Compose still widens its touch area to 48dp.
+        (if (groupShape == null) modifier.minimumInteractiveComponentSize().size(40.dp) else modifier.size(groupWidth, 40.dp))
             .scale(if (pressed) 0.88f else 1f)
-            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clip(groupShape ?: androidx.compose.foundation.shape.CircleShape)
+            .then(if (groupShape != null) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -245,17 +249,17 @@ internal fun HoldIconButton(
                 role = Role.Button,
                 onClickLabel = clickLabel,
                 onLongClickLabel = holdLabel,
-                onLongClick = {
+                onLongClick = onHoldStart?.let { start -> {
                     if (pressed) {
                         held = true
-                        onHoldStart()
+                        start()
                     } else {
                         // An accessibility long-click has no finger to lift: run the whole
                         // hold at once (history opens; a peek has nothing to show).
-                        onHoldStart()
+                        start()
                         onHoldEnd()
                     }
-                },
+                } },
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -467,6 +471,9 @@ internal fun AdjustmentPanel(
                 .fillMaxWidth()
                 .then(if (fixedHeight != null) Modifier.height(fixedHeight) else Modifier.heightIn(max = maxH)),
         ) {
+            // The reset is a sibling of the handle (not inside its merged semantics node, where
+            // TalkBack could not reach it), overlaid at the header's end so it costs no row.
+            Box(Modifier.fillMaxWidth()) {
             // drag-handle header: swipe DOWN to dismiss. The drag has no accessible
             // equivalent, so the header is also exposed as a "Close <category> panel"
             // button via a semantics-only click action (touch behaviour unchanged).
@@ -530,6 +537,18 @@ internal fun AdjustmentPanel(
                     }
                 }
             }
+            if (onResetCategory != null) {
+                IconButton(
+                    onClick = onResetCategory,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
+                ) {
+                    Icon(
+                        MaterialSymbols.RestartAlt,
+                        contentDescription = stringResource(R.string.editor_reset_category, title),
+                    )
+                }
+            }
+            }
             // Outside the handle's merged semantics node, so each section tab stays its own
             // TalkBack stop.
             if (sections.size > 1 && category != null) {
@@ -561,14 +580,6 @@ internal fun AdjustmentPanel(
                 // Deliberately here and not in the drag-handle header above: that header is
                 // one merged semantics node carrying its own "close panel" click action, and
                 // a nested button inside it would be unreachable to TalkBack.
-                if (onResetCategory != null) {
-                    TextButton(
-                        onClick = onResetCategory,
-                        modifier = Modifier.align(Alignment.End),
-                    ) {
-                        Text(stringResource(R.string.editor_reset_category, title))
-                    }
-                }
                 CompositionLocalProvider(LocalFlatSections provides true) { content() }
             }
             // The kit's supporting panel: the picked tool's controls, then the stage's tools

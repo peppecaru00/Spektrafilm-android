@@ -106,6 +106,7 @@ internal fun EditorPreviewEffects(
                 creativeTint = state.creativeWbTint, filmBalance = filmBalance,
                 rotationDegrees = rotation.degrees, maxEdge = fullEdge,
                 hotPixels = state.rawHotPixels, chromaNoise = state.rawChromaNoise,
+                highlightRecovery = state.rawHighlightRecovery, exposureEv = state.rawExposureEv,
                 straightenDegrees = state.straightenDegrees,
             ),
         )
@@ -259,10 +260,11 @@ internal fun EditorPreviewEffects(
     // add a post-engine control you must add it to ALL THREE effects below.
     LaunchedEffect(snapshot, sourceUri, sourceKind, rotation,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
-        state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,
+        state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
+        state.straightenDegrees,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
-        state.saturation, state.vibrance, state.gamutCompress) { previewTick++ }
+        state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) { previewTick++ }
 
     // --- #179: idle full-resolution pre-render ---
     // Decode plus the engine are ~86% of a first export (BASE: 0.98 s decode + 5.02 s engine

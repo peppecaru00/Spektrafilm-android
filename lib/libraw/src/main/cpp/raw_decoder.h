@@ -80,6 +80,15 @@ struct DecodeOptions {
     bool hotPixelCorrection = false;
     float chromaNoiseReduction = 0.0f;
 
+    // Highlight recovery, mirroring raw_file_processor.py. Both default 0 =
+    // byte-neutral (LibRaw clip mode, no exposure correction).
+    // highlightRecovery 0..1: >0 selects LibRaw highlight reconstruction
+    // (rawpy ReconstructDefault = 5) and sets exp_preser to the value.
+    // exposureEv: pre-demosaic exp_shift = 2^ev, clamped to LibRaw's
+    // usable -2..+3 EV; darkening makes room for reconstructed highlights.
+    float highlightRecovery = 0.0f;
+    float exposureEv = 0.0f;
+
     // Hard cap on the output's longest edge (pixels). 0 = no cap. When > 0 and the
     // decoded image's longest edge exceeds it, the result is box-downsampled (integer
     // step) to fit BEFORE result.rgb is returned — so the caller's direct-buffer

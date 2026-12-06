@@ -11,7 +11,11 @@ class StageChromeTest {
     @Test
     fun tappingAClosedModeOpensItsFirstTool() {
         assertEquals(Category.SIMULATION, modeTapTarget(EditorMode.LOOKS, null))
-        assertEquals(Category.EXPOSURE, modeTapTarget(EditorMode.EDIT, Category.PAPER))
+        assertEquals(Category.CONTRAST_MASK, modeTapTarget(EditorMode.EDIT, Category.PAPER))
+        assertEquals(Category.EXPOSURE, modeTapTarget(EditorMode.RAW, null))
+        // The simplified editor opens Edit on its first tool it actually shows.
+        val simple = ToolVisibility(showAll = false)
+        assertEquals(Category.RAW_WB, modeTapTarget(EditorMode.EDIT, null, shown = simple::shown))
         assertEquals(Category.MASKS, modeTapTarget(EditorMode.MASKS, Category.GRAIN))
     }
 
@@ -19,7 +23,7 @@ class StageChromeTest {
     fun editReopensTheLastToolShownThere() {
         assertEquals(Category.GRAIN, modeTapTarget(EditorMode.EDIT, null, lastEdit = Category.GRAIN))
         // A remembered tool from another mode is ignored.
-        assertEquals(Category.EXPOSURE, modeTapTarget(EditorMode.EDIT, null, lastEdit = Category.PRESETS))
+        assertEquals(Category.CONTRAST_MASK, modeTapTarget(EditorMode.EDIT, null, lastEdit = Category.PRESETS))
     }
 
     @Test

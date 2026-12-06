@@ -475,7 +475,54 @@ private fun Chevron(modifier: Modifier = Modifier) {
     }
 }
 
-/** A switch row (label + helper tooltip + trailing switch). */
+/**
+ * The small (i) next to a setting's name: tap to show its description under the control,
+ * tap again to fold it. Descriptions are hidden by default so panels stay short.
+ */
+@Composable
+fun InfoButton(label: String, open: Boolean, onToggle: () -> Unit) {
+    val description = stringResource(R.string.widget_info_toggle, label)
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .toggleable(value = open, role = Role.Checkbox, onValueChange = { onToggle() })
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            MaterialSymbols.Info,
+            contentDescription = null,
+            tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/** A setting's description, shown while its [InfoButton] is on. */
+@Composable
+fun InfoText(text: String, open: Boolean) {
+    AnimatedVisibility(open) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        )
+    }
+}
+
+/** A description with no label of its own (under an instrument): just the (i) and the text. */
+@Composable
+fun HelperText(text: String, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
+        InfoButton(text, open) { open = !open }
+        InfoText(text, open)
+    }
+}
+
+/** A switch row (label + trailing switch), its helper text under it. */
 @Composable
 fun SwitchRow(
     label: String,
@@ -483,8 +530,11 @@ fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     tooltip: String? = null,
 ) {
-    // The whole row toggles and is ONE TalkBack node (label + tooltip + state); the inner Switch
-    // is display-only (onCheckedChange = null), so the row keeps its own >= 48 dp height.
+    // The label row toggles and is one TalkBack node; the inner Switch is display-only
+    // (onCheckedChange = null), so the row keeps its own >= 48 dp height. The helper text sits
+    // outside it; the (i) toggles it without flipping the switch.
+    var infoOpen by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -497,17 +547,14 @@ fun SwitchRow(
                 onValueChange = onCheckedChange,
             ),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (tooltip != null) {
-                Text(
-                    tooltip,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        // The (i) hugs the label; the label alone takes the room the switch leaves.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+            if (tooltip != null) InfoButton(label, infoOpen) { infoOpen = !infoOpen }
         }
         Switch(checked = checked, onCheckedChange = null)
+    }
+    if (tooltip != null) InfoText(tooltip, infoOpen)
     }
 }
 

@@ -9,8 +9,8 @@ import org.junit.Test
 
 class FilmLookStripTest {
     @Test
-    fun newPhotoOpensFilmAndLook() {
-        assertEquals(Category.SIMULATION, CATEGORY_AFTER_NEW_PHOTO)
+    fun newPhotoOpensTheRawTab() {
+        assertEquals(Category.EXPOSURE, CATEGORY_AFTER_NEW_PHOTO)
     }
 
     private val groups = listOf(

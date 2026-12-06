@@ -84,6 +84,7 @@ internal fun editorStockPreviewHost(
         val saturation = state.saturation
         val vibrance = state.vibrance
         val gamut = state.gamutCompress
+        val selective = state.selectiveColor
         val local = state.localAdjustments.toList()
         // Skin masks bind to this photo's skin field; its fingerprint is in the key so the
         // tiles redraw once skin is found.
@@ -93,7 +94,7 @@ internal fun editorStockPreviewHost(
             StockPreviewSession(
                 key = listOf(
                     snapshot.ticket.request, free, currentFilm, currentPrint, lastColourPrint,
-                    cctf, saturation, vibrance, gamut, local, skin?.fingerprint,
+                    cctf, saturation, vibrance, gamut, local, skin?.fingerprint, selective,
                 ),
                 source = {
                     sourceCache.acquire(snapshot.ticket)?.use { lease ->
@@ -117,6 +118,7 @@ internal fun editorStockPreviewHost(
                     simResultToBitmapGraded(
                         res, cctf, saturation, vibrance, gamut,
                         local.withSkinField(cropIo, entry = skin),
+                        selectiveColor = selective,
                     )
                 },
                 // "Balance to film stock" adapts the decoded photo to the CURRENT film; a
@@ -173,6 +175,7 @@ internal fun editorPresetPreviewHost(
         val saturation = state.saturation
         val vibrance = state.vibrance
         val gamut = state.gamutCompress
+        val selective = state.selectiveColor
         val local = state.localAdjustments.toList()
         val skin = SkinFields.current()
         val cropIo = state.cropIo()
@@ -180,7 +183,7 @@ internal fun editorPresetPreviewHost(
             StockPreviewSession(
                 key = listOf(
                     snapshot.ticket.request, baseline, looks.keys, cctf, saturation, vibrance, gamut, local,
-                    skin?.fingerprint,
+                    skin?.fingerprint, selective,
                 ),
                 source = {
                     sourceCache.acquire(snapshot.ticket)?.use { lease ->
@@ -209,6 +212,7 @@ internal fun editorPresetPreviewHost(
                     simResultToBitmapGraded(
                         res, cctf, saturation, vibrance, gamut,
                         local.withSkinField(cropIo, entry = skin),
+                        selectiveColor = selective,
                     )
                 },
             ),
