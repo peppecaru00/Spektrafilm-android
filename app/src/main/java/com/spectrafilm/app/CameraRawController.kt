@@ -8,6 +8,10 @@
  * reduction, edge enhancement, hot-pixel correction, aberration and distortion correction),
  * and the DNG is written by the platform's DngCreator with the camera's own colour matrices,
  * so the editor gets the sensor data as raw as the device allows.
+ *
+ * Burst mode shoots [burstFrames] RAW frames at one locked exposure and focus and merges them
+ * natively ([BurstMerge]: align, then a noise-aware average) into a single Bayer DNG: less
+ * noise, more bits, still no demosaic, sharpening or spatial denoise.
  */
 package com.spectrafilm.app
 
@@ -35,9 +39,16 @@ import android.os.HandlerThread
 import android.provider.MediaStore
 import android.util.Size
 import android.view.Surface
+import com.spectrafilm.libraw.BurstMerge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.util.concurrent.Executors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,6 +96,12 @@ class CameraRawController(private val context: Context) {
     private var lastResult: TotalCaptureResult? = null
     private var settings = ManualSettings()
     private var histogramTick = 0
+    private var rawMinFrameNs = 0L
+    /** Bumped by each open, so callbacks of a superseded open leave the current camera alone. */
+    private var openGen = 0
+    private val mergeExecutor = Executors.newSingleThreadExecutor()
+    /** Readers whose frames a running merge still reads; closed when it finishes. */
+    private val mergeHolds = java.util.Collections.synchronizedMap(HashMap<ImageReader, Boolean>())
 
     val ranges = MutableStateFlow(CameraRanges())
     val live = MutableStateFlow(LiveExposure())
@@ -103,6 +120,10 @@ class CameraRawController(private val context: Context) {
     /** The viewfinder's look, written into each DNG ([CameraLookTag]); null for none. */
     @Volatile var lookId: String? = null
         set(v) { if (field != v) { field = v; handler.post { repeat() } } }
+    /** RAW frames merged into each shot; 1 shoots a single DNG. */
+    @Volatile var burstFrames = 1
+    /** A burst is being merged (after its frames are in). */
+    val merging = MutableStateFlow(false)
     /** Device rotation in degrees (0/90/180/270), kept current by the screen, for the DNG's orientation. */
     @Volatile var deviceRotation = 0
 
@@ -148,6 +169,7 @@ class CameraRawController(private val context: Context) {
     fun open(lensId: String, texture: SurfaceTexture) = handler.post {
         closeInternal()
         error.value = null
+        val gen = ++openGen
         try {
             val c = manager.getCameraCharacteristics(lensId)
             chars = c
@@ -180,7 +202,9 @@ class CameraRawController(private val context: Context) {
             region = null
             texture.setDefaultBufferSize(preview.width, preview.height)
             val surface = Surface(texture).also { previewSurface = it }
-            rawReader = ImageReader.newInstance(raw.width, raw.height, ImageFormat.RAW_SENSOR, 2)
+            rawMinFrameNs = map.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, raw)
+            // Room for a whole burst: the frames stay open until they are merged.
+            rawReader = ImageReader.newInstance(raw.width, raw.height, ImageFormat.RAW_SENSOR, MAX_BURST + 1)
             yuvReader = ImageReader.newInstance(yuv.width, yuv.height, ImageFormat.YUV_420_888, 2).apply {
                 setOnImageAvailableListener({ r ->
                     r.acquireLatestImage()?.use { updateHistogram(it); track(it) }
@@ -188,19 +212,26 @@ class CameraRawController(private val context: Context) {
             }
             manager.openCamera(lensId, object : CameraDevice.StateCallback() {
                 override fun onOpened(d: CameraDevice) {
+                    if (gen != openGen) { d.close(); return }
                     device = d
                     @Suppress("DEPRECATION")
                     d.createCaptureSession(
                         listOf(surface, yuvReader!!.surface, rawReader!!.surface),
                         object : CameraCaptureSession.StateCallback() {
-                            override fun onConfigured(s: CameraCaptureSession) { session = s; repeat() }
+                            override fun onConfigured(s: CameraCaptureSession) {
+                                if (gen != openGen) { s.close(); return }
+                                session = s; repeat()
+                            }
                             override fun onConfigureFailed(s: CameraCaptureSession) { error.value = "session" }
                         },
                         handler,
                     )
                 }
-                override fun onDisconnected(d: CameraDevice) { d.close(); device = null }
-                override fun onError(d: CameraDevice, e: Int) { d.close(); device = null; error.value = "camera $e" }
+                override fun onDisconnected(d: CameraDevice) { d.close(); if (device == d) device = null }
+                override fun onError(d: CameraDevice, e: Int) {
+                    d.close()
+                    if (device == d) { device = null; error.value = "camera $e" }
+                }
             }, handler)
         } catch (t: Throwable) {
             error.value = t.message ?: t.javaClass.simpleName
@@ -384,13 +415,8 @@ class CameraRawController(private val context: Context) {
         }.onFailure { error.value = it.message }
     }
 
-    /** Shoot one RAW frame and save it as a DNG; [lastShot] updates when it is written. */
-    fun capture() = handler.post {
-        val d = device ?: return@post
-        val s = session ?: return@post
-        val c = chars ?: return@post
-        val reader = rawReader ?: return@post
-        busy.value = true
+    /** The still request: every optional processing block off, the RAW reader as target. */
+    private fun stillRequest(d: CameraDevice, c: CameraCharacteristics, reader: ImageReader): CaptureRequest.Builder {
         val b = d.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
         b.addTarget(reader.surface)
         b.addTarget(previewSurface!!)
@@ -407,7 +433,22 @@ class CameraRawController(private val context: Context) {
         // The lens-shading map is metadata, not processing: DngCreator stores it for the decoder.
         b.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE, CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON)
         b.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation(c))
+        return b
+    }
 
+    /** Shoot one RAW frame (or a merged burst) and save it as a DNG; [lastShot] updates when it is written. */
+    fun capture() = handler.post {
+        val d = device ?: return@post
+        val s = session ?: return@post
+        val c = chars ?: return@post
+        val reader = rawReader ?: return@post
+        busy.value = true
+        val n = burstFrames.coerceIn(1, MAX_BURST)
+        if (n > 1) {
+            captureBurst(s, c, reader, stillRequest(d, c, reader), n)
+            return@post
+        }
+        val b = stillRequest(d, c, reader)
         var image: Image? = null
         var result: TotalCaptureResult? = null
         fun finishIfReady() {
@@ -415,7 +456,7 @@ class CameraRawController(private val context: Context) {
             val res = result ?: return
             image = null
             try {
-                _lastShot.value = saveDng(c, res, img)
+                _lastShot.value = newDng(c, res).use { dng -> saveDng { dng.writeImage(it, img) } }
             } catch (t: Throwable) {
                 error.value = "save: ${t.message}"
             } finally {
@@ -436,6 +477,115 @@ class CameraRawController(private val context: Context) {
         }.onFailure { busy.value = false; error.value = it.message }
     }
 
+    /**
+     * [n] identical frames with exposure and focus locked at what the viewfinder uses now (so
+     * every frame matches), then merged off the camera thread into one DNG.
+     */
+    private fun captureBurst(s: CameraCaptureSession, c: CameraCharacteristics, reader: ImageReader, b: CaptureRequest.Builder, n: Int) {
+        val now = live.value
+        val iso = settings.iso ?: now.iso.takeIf { it > 0 } ?: 100
+        val exposure = settings.exposureNs ?: now.exposureNs.takeIf { it > 0 } ?: 16_666_666L
+        b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+        b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+        b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposure)
+        b.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(exposure, rawMinFrameNs))
+        b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+        b.set(CaptureRequest.LENS_FOCUS_DISTANCE, settings.focusDiopters ?: now.focusDiopters)
+        val request = b.build()
+
+        val images = ArrayList<Image>(n)
+        val results = HashMap<Long, TotalCaptureResult>()
+        var failed = false
+        fun abort(message: String) {
+            if (failed) return
+            failed = true
+            images.forEach { it.close() }
+            images.clear()
+            busy.value = false
+            error.value = message
+        }
+        fun finishIfReady() {
+            if (failed || images.size < n || results.size < n) return
+            reader.setOnImageAvailableListener(null, null)
+            val frames = images.toList()
+            val byTime = frames.map { results[it.timestamp] }
+            if (byTime.any { it == null }) { abort("burst: unmatched frames"); return }
+            images.clear()
+            merging.value = true
+            mergeHolds[reader] = false
+            mergeExecutor.execute {
+                try {
+                    _lastShot.value = mergeAndSave(c, frames, byTime.requireNoNulls())
+                } catch (t: Throwable) {
+                    error.value = "merge: ${t.message}"
+                } finally {
+                    frames.forEach { it.close() }
+                    // The camera closed meanwhile: its reader waited for this merge.
+                    if (mergeHolds.remove(reader) == true) reader.close()
+                    merging.value = false
+                    busy.value = false
+                }
+            }
+        }
+        reader.setOnImageAvailableListener({ r ->
+            val img = r.acquireNextImage() ?: return@setOnImageAvailableListener
+            if (failed) img.close() else { images.add(img); finishIfReady() }
+        }, handler)
+        runCatching {
+            s.captureBurst(List(n) { request }, object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(cs: CameraCaptureSession, r: CaptureRequest, res: TotalCaptureResult) {
+                    res.get(CaptureResult.SENSOR_TIMESTAMP)?.let { results[it] = res }
+                    finishIfReady()
+                }
+                override fun onCaptureFailed(cs: CameraCaptureSession, r: CaptureRequest, f: android.hardware.camera2.CaptureFailure) {
+                    abort("capture failed")
+                }
+            }, handler)
+        }.onFailure { abort(it.message ?: "burst") }
+    }
+
+    /** Merge the burst natively, write the DNG with the reference frame's metadata, fix its levels. */
+    private fun mergeAndSave(c: CameraCharacteristics, frames: List<Image>, results: List<TotalCaptureResult>): Uri {
+        val w = frames[0].width
+        val h = frames[0].height
+        val first = results[0]
+        val black = first.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL)
+            ?: c.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN)
+                ?.let { p -> FloatArray(4) { p.getOffsetForIndex(it % 2, it / 2).toFloat() } }
+            ?: FloatArray(4)
+        val white = (first.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL)
+            ?: c.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL) ?: 1023).coerceAtLeast(1)
+        val noise = first.get(CaptureResult.SENSOR_NOISE_PROFILE)
+        val noiseS = noise?.map { it.first }?.average()?.toFloat() ?: 1e-4f
+        val noiseO = noise?.map { it.second }?.average()?.toFloat() ?: 1e-6f
+        // Spend the spare bits of the 16-bit container on the merged precision.
+        var shift = 0
+        while (shift < 8 && white.toLong() shl (shift + 1) <= 0xFFFF) shift++
+        val out = ByteBuffer.allocateDirect(w * h * 2).order(ByteOrder.nativeOrder())
+        val merged = BurstMerge.merge(
+            frames.map { it.planes[0].buffer }, IntArray(frames.size) { frames[it].planes[0].rowStride },
+            w, h, black, white.toFloat(), noiseS, noiseO, shift, out,
+        ) ?: error("merge rejected the frames")
+        frames.forEach { it.close() }  // free the camera buffers before writing
+
+        val tmp = File(context.cacheDir, "burst_merge.dng")
+        try {
+            newDng(c, results[merged.reference]).use { dng ->
+                tmp.outputStream().buffered().use { dng.writeByteBuffer(it, Size(w, h), out, 0) }
+            }
+            RandomAccessFile(tmp, "rw").use { f ->
+                val map = f.channel.map(FileChannel.MapMode.READ_WRITE, 0, f.length())
+                if (!DngLevels.scale(map, 1 shl shift, merged.meanFrames.toDouble().coerceAtLeast(1.0))) {
+                    error("merged DNG has no CFA image")
+                }
+                map.force()
+            }
+            return saveDng { o -> tmp.inputStream().use { it.copyTo(o) } }
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun jpegOrientation(c: CameraCharacteristics): Int {
         val sensor = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         return (sensor + deviceRotation + 360) % 360
@@ -448,42 +598,44 @@ class CameraRawController(private val context: Context) {
         else -> androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
     }
 
-    private fun saveDng(c: CameraCharacteristics, result: TotalCaptureResult, image: Image): Uri {
+    private fun newDng(c: CameraCharacteristics, result: TotalCaptureResult) = DngCreator(c, result).apply {
+        setOrientation(exifOrientation(jpegOrientation(c)))
+        lookId?.let { setDescription(CameraLookTag.describe(it)) }
+    }
+
+    /** A new DNG in the camera album, its bytes from [write]. */
+    private fun saveDng(write: (OutputStream) -> Unit): Uri {
         val name = "SPK_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".dng"
-        DngCreator(c, result).use { dng ->
-            dng.setOrientation(exifOrientation(jpegOrientation(c)))
-            lookId?.let { dng.setDescription(CameraLookTag.describe(it)) }
-            val resolver = context.contentResolver
-            if (Build.VERSION.SDK_INT >= 29) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/x-adobe-dng")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, CAMERA_RELATIVE_PATH)
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: error("MediaStore refused the DNG")
-                try {
-                    resolver.openOutputStream(uri)!!.use { dng.writeImage(it, image) }
-                } catch (t: Throwable) {
-                    resolver.delete(uri, null, null)
-                    throw t
-                }
-                resolver.update(uri, ContentValues().apply {
-                    put(MediaStore.Images.Media.IS_PENDING, 0)
-                    // Galleries order their timeline by this; the scan on publish finds no
-                    // DateTimeOriginal in DngCreator's EXIF, so set it with the publish.
-                    put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis())
-                }, null, null)
-                return uri
+        val resolver = context.contentResolver
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/x-adobe-dng")
+                put(MediaStore.Images.Media.RELATIVE_PATH, CAMERA_RELATIVE_PATH)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
-            // shortcut: before Android 10 the DNG goes to the app's own Pictures folder (no
-            // gallery album without the legacy storage permission); upgrade if pre-Q users ask.
-            val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
-            val file = File(dir, name)
-            file.outputStream().use { dng.writeImage(it, image) }
-            return Uri.fromFile(file)
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("MediaStore refused the DNG")
+            try {
+                resolver.openOutputStream(uri)!!.use(write)
+            } catch (t: Throwable) {
+                resolver.delete(uri, null, null)
+                throw t
+            }
+            resolver.update(uri, ContentValues().apply {
+                put(MediaStore.Images.Media.IS_PENDING, 0)
+                // Galleries order their timeline by this; the scan on publish finds no
+                // DateTimeOriginal in DngCreator's EXIF, so set it with the publish.
+                put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis())
+            }, null, null)
+            return uri
         }
+        // shortcut: before Android 10 the DNG goes to the app's own Pictures folder (no
+        // gallery album without the legacy storage permission); upgrade if pre-Q users ask.
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
+        val file = File(dir, name)
+        file.outputStream().use(write)
+        return Uri.fromFile(file)
     }
 
     private fun updateHistogram(img: Image) {
@@ -531,20 +683,27 @@ class CameraRawController(private val context: Context) {
     private fun closeInternal() {
         runCatching { session?.close() }
         runCatching { device?.close() }
-        runCatching { rawReader?.close() }
+        rawReader?.let { r ->
+            // A merge still reading this reader's frames closes it when done.
+            val held = synchronized(mergeHolds) { mergeHolds.containsKey(r).also { if (it) mergeHolds[r] = true } }
+            if (!held) runCatching { r.close() }
+        }
         runCatching { yuvReader?.close() }
         runCatching { previewSurface?.release() }
         session = null; device = null; rawReader = null; yuvReader = null; previewSurface = null
     }
 
-    fun close() = handler.post { closeInternal() }
+    fun close() = handler.post { openGen++; closeInternal() }
 
     fun release() {
         handler.post { closeInternal(); thread.quitSafely() }
+        mergeExecutor.shutdown()  // a merge in flight still finishes and saves
     }
 
     companion object {
         const val CAMERA_RELATIVE_PATH = "DCIM/Spektrafilm"
+        /** Most frames one burst can merge (the RAW reader holds them all). */
+        const val MAX_BURST = 12
         private val SRGB_DECODE = FloatArray(256) {
             val c = it / 255f
             if (c <= 0.04045f) c / 12.92f else Math.pow((c + 0.055) / 1.055, 2.4).toFloat()

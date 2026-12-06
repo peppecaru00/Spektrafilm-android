@@ -281,6 +281,7 @@ endif ()
 # Our decoder + JNI bridge.
 # --------------------------------------------------------------------------
 add_library(sfraw SHARED
+        burst_merge_jni.cpp
         native_allocation_registry.cpp
         raw_decoder.cpp
         raw_decoder_jni.cpp

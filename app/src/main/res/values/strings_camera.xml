@@ -12,4 +12,10 @@
     <string name="camera_shutter">Shutter</string>
     <string name="camera_ev">Exposure compensation</string>
     <string name="camera_last_shot">Last shot</string>
+    <string name="camera_burst">Burst merge</string>
+    <string name="camera_burst_single">Single RAW</string>
+    <string name="camera_burst_frames">Merge %1$d RAW frames</string>
+    <string name="camera_burst_label_single">single</string>
+    <string name="camera_burst_label_merge">merge</string>
+    <string name="camera_burst_merging">Merging %1$d frames…</string>
 </resources>

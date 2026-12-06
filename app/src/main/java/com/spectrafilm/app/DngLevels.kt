@@ -1,0 +1,79 @@
+/*
+ * Spektrafilm for Android — rescale a DNG's levels after a burst merge. GPLv3.
+ *
+ * DngCreator writes the sensor's own BlackLevel/WhiteLevel (e.g. 64/1023 on a 10-bit sensor)
+ * and the single-frame NoiseProfile. A merged burst is stored with more bits (scaled by
+ * 2^k) and less noise, so those tags are rewritten in place: black and white times the
+ * scale, the noise model divided by the frames merged. Only the CFA image's IFD is touched.
+ */
+package com.spectrafilm.app
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+internal object DngLevels {
+    private const val TAG_SUB_IFDS = 330
+    private const val TAG_PHOTOMETRIC = 262
+    private const val TAG_BLACK_LEVEL = 50714
+    private const val TAG_WHITE_LEVEL = 50717
+    private const val TAG_NOISE_PROFILE = 51041
+    private const val PHOTOMETRIC_CFA = 32803
+
+    /** Patch [buf] (the whole file, writable). False when no CFA IFD was found. */
+    fun scale(buf: ByteBuffer, factor: Int, noiseDivisor: Double): Boolean = Patcher(buf).scale(factor, noiseDivisor)
+
+    private class Patcher(private val buf: ByteBuffer) {
+        fun scale(factor: Int, noiseDivisor: Double): Boolean {
+            buf.order(if (buf.get(0) == 'I'.code.toByte()) ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN)
+            val pending = ArrayDeque<Long>()
+            pending.add(buf.getInt(4).toLong() and 0xFFFFFFFFL)
+            val seen = HashSet<Long>()
+            var patched = false
+            while (pending.isNotEmpty()) {
+                val ifd = pending.removeFirst()
+                if (ifd <= 0 || ifd + 2 > buf.limit() || !seen.add(ifd)) continue
+                val n = buf.getShort(ifd.toInt()).toInt() and 0xFFFF
+                val entries = (0 until n).map { (ifd + 2 + 12L * it).toInt() }
+                fun tag(e: Int) = buf.getShort(e).toInt() and 0xFFFF
+                entries.filter { tag(it) == TAG_SUB_IFDS }.forEach { e -> values(e).forEach { pending.add(readUInt(e, it)) } }
+                val next = (buf.getInt(ifd.toInt() + 2 + 12 * n).toLong() and 0xFFFFFFFFL)
+                pending.add(next)
+                val cfa = entries.any { tag(it) == TAG_PHOTOMETRIC && readUInt(it, values(it).first()) == PHOTOMETRIC_CFA.toLong() }
+                if (!cfa) continue
+                for (e in entries) when (tag(e)) {
+                    TAG_BLACK_LEVEL, TAG_WHITE_LEVEL -> values(e).forEach { scaleNumber(e, it, factor) }
+                    TAG_NOISE_PROFILE -> if (type(e) == 12) values(e).forEach { buf.putDouble(it, buf.getDouble(it) / noiseDivisor) }
+                }
+                patched = true
+            }
+            return patched
+        }
+
+        private fun type(e: Int) = buf.getShort(e + 2).toInt() and 0xFFFF
+
+        private fun size(type: Int) = when (type) { 3 -> 2; 4, 9, 11, 13 -> 4; 5, 10, 12 -> 8; else -> 1 }
+
+        /** Byte positions of each value of entry [e]. */
+        private fun values(e: Int): List<Int> {
+            val count = buf.getInt(e + 4)
+            val sz = size(type(e))
+            val base = if (count * sz <= 4) e + 8 else buf.getInt(e + 8)
+            return (0 until count).map { base + it * sz }
+        }
+
+        private fun readUInt(e: Int, at: Int): Long = when (type(e)) {
+            3 -> (buf.getShort(at).toInt() and 0xFFFF).toLong()
+            else -> buf.getInt(at).toLong() and 0xFFFFFFFFL
+        }
+
+        private fun scaleNumber(e: Int, at: Int, f: Int) {
+            when (type(e)) {
+                3 -> buf.putShort(at, ((buf.getShort(at).toInt() and 0xFFFF) * f).coerceAtMost(0xFFFF).toShort())
+                4 -> buf.putInt(at, ((buf.getInt(at).toLong() and 0xFFFFFFFFL) * f).toInt())
+                5 -> buf.putInt(at, ((buf.getInt(at).toLong() and 0xFFFFFFFFL) * f).toInt())  // numerator
+                11 -> buf.putFloat(at, buf.getFloat(at) * f)
+                12 -> buf.putDouble(at, buf.getDouble(at) * f)
+            }
+        }
+    }
+}

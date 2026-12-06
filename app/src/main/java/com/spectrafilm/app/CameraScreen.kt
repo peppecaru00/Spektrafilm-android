@@ -22,24 +22,27 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,7 +104,7 @@ fun CameraScreen(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit) {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         if (granted) {
             CameraContent(onBack, onOpenShot)
         } else {
@@ -109,7 +113,7 @@ fun CameraScreen(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(stringResource(R.string.camera_permission_needed), color = Color.White)
+                Text(stringResource(R.string.camera_permission_needed), color = MaterialTheme.colorScheme.onSurface)
                 FilledTonalButton(onClick = { ask.launch(Manifest.permission.CAMERA) }) {
                     Text(stringResource(R.string.camera_permission_grant))
                 }
@@ -122,7 +126,7 @@ fun CameraScreen(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit) {
 @Composable
 private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onBack, modifier = modifier) {
-        Icon(MaterialSymbols.ArrowBack, contentDescription = stringResource(R.string.camera_close), tint = Color.White)
+        Icon(MaterialSymbols.ArrowBack, contentDescription = stringResource(R.string.camera_close), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -141,6 +145,9 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
     val lastShot by controller.lastShot.collectAsState()
     var settings by remember { mutableStateOf(ManualSettings()) }
     var control by rememberSaveable { mutableStateOf(CamControl.SHUTTER) }
+    var burst by rememberSaveable { mutableIntStateOf(1) }
+    LaunchedEffect(burst) { controller.burstFrames = burst }
+    val merging by controller.merging.collectAsState()
 
     // Open (or switch) the camera once the GL surface has handed over its texture.
     LaunchedEffect(lensId, texture) {
@@ -206,179 +213,359 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
     }
     val rotation = (ranges.sensorOrientation - displayDeg + 360) % 360
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            CameraViewfinder(
-                lut = lut,
-                gain = run {
-                    val meter by controller.meter.collectAsState()
-                    val (auto, ev) = lookExposure
-                    // shortcut: every metering method previews as centre-weighted.
-                    if (auto) (0.184f / meter).coerceIn(0.0625f, 16f) else Math.pow(2.0, ev.toDouble()).toFloat()
-                },
-                rotation = rotation,
-                bufferSize = ranges.previewSize,
-                onTexture = { texture = it },
-                modifier = Modifier.fillMaxSize(),
-            )
-            FocusOverlay(
-                rotation = rotation,
-                bufferSize = ranges.previewSize,
-                faces = controller.faces.collectAsState().value,
-                target = controller.target.collectAsState().value,
-                tracking = controller.tracking.collectAsState().value,
-                onTap = { x, y -> controller.focusAt(x, y) },
-                modifier = Modifier.fillMaxSize(),
-            )
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BackButton(onBack)
-                Spacer(Modifier.weight(1f))
-                Histogram(histogram, Modifier.size(width = 120.dp, height = 48.dp))
-            }
-            if (error != null) {
-                Text(
-                    stringResource(R.string.camera_error, error ?: ""),
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.Center).background(Color(0x99000000)).padding(12.dp),
-                )
-            }
-            if (lenses.size > 1) {
+    // Laid out like a pro camera app: the preview at the frame's own (upright) shape from the
+    // top, with back, histogram, lens and exposure rows over it; below it the open slider, the
+    // shutter centred in the remaining space, and the looks underneath (where camera apps keep
+    // their modes). Colours come from the app theme.
+    val frameAspect = ranges.previewSize.let { s ->
+        if (rotation % 180 == 90) s.height.toFloat() / s.width else s.width.toFloat() / s.height
+    }
+    var sliderOpen by rememberSaveable { mutableStateOf(false) }
+    var showHistogram by rememberSaveable { mutableStateOf(true) }
+    val colors = MaterialTheme.colorScheme
+    val overlay = colors.surfaceContainer.copy(alpha = 0.6f)
+    // A Surface, so text below the preview gets the theme's onSurface colour.
+    Surface(color = colors.surface) { BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        val minBottom = 232.dp
+        val finderHeight = minOf(maxWidth / frameAspect, maxHeight - minBottom)
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(finderHeight), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(finderHeight).aspectRatio(frameAspect)) {
+                    CameraViewfinder(
+                        lut = lut,
+                        gain = run {
+                            val meter by controller.meter.collectAsState()
+                            val (auto, ev) = lookExposure
+                            // shortcut: every metering method previews as centre-weighted.
+                            if (auto) (0.184f / meter).coerceIn(0.0625f, 16f) else Math.pow(2.0, ev.toDouble()).toFloat()
+                        },
+                        rotation = rotation,
+                        bufferSize = ranges.previewSize,
+                        onTexture = { texture = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    FocusOverlay(
+                        rotation = rotation,
+                        bufferSize = ranges.previewSize,
+                        faces = controller.faces.collectAsState().value,
+                        target = controller.target.collectAsState().value,
+                        tracking = controller.tracking.collectAsState().value,
+                        onTap = { x, y -> sliderOpen = false; controller.focusAt(x, y) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Row(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                        .background(Color(0x66000000), CircleShape).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    lenses.forEach { l ->
-                        val on = l.id == lensId
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape)
-                                .background(if (on) Color.White.copy(alpha = 0.9f) else Color.Transparent)
-                                .clickable { lensId = l.id },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(l.zoomLabel, color = if (on) Color.Black else Color.White, style = MaterialTheme.typography.labelMedium)
+                    BackButton(onBack, Modifier.background(overlay, CircleShape))
+                    Spacer(Modifier.weight(1f))
+                    if (showHistogram) Histogram(histogram, Modifier.size(width = 120.dp, height = 48.dp))
+                    val histLabel = stringResource(R.string.editor_histogram)
+                    IconButton(
+                        onClick = { showHistogram = !showHistogram },
+                        modifier = Modifier.background(if (showHistogram) colors.primaryContainer else overlay, CircleShape),
+                    ) {
+                        Icon(
+                            MaterialSymbols.BarChart, contentDescription = histLabel,
+                            tint = if (showHistogram) colors.onPrimaryContainer else colors.onSurface,
+                        )
+                    }
+                }
+                if (merging) {
+                    Text(
+                        stringResource(R.string.camera_burst_merging, burst),
+                        color = colors.onSurface,
+                        modifier = Modifier.background(overlay, RoundedCornerShape(8.dp)).padding(12.dp),
+                    )
+                }
+                if (error != null) {
+                    Text(
+                        stringResource(R.string.camera_error, error ?: ""),
+                        color = colors.onErrorContainer,
+                        modifier = Modifier.background(colors.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp),
+                    )
+                }
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // The open setting's dial takes the lens row's place, fading in and out.
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = sliderOpen,
+                        transitionSpec = { androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut() },
+                        contentAlignment = Alignment.Center,
+                        label = "dial",
+                    ) { open ->
+                        if (open) {
+                            ControlDial(control, settings, live, ranges, { settings = it }, onAuto = { settings = it; sliderOpen = false })
+                        } else if (lenses.size > 1) {
+                            LensRow(lenses, lensId) { lensId = it }
+                        } else {
+                            Spacer(Modifier.height(52.dp))
                         }
                     }
+                    ExposureRow(
+                        controls = CamControl.entries.filter { it != CamControl.FOCUS || ranges.minFocusDiopters > 0f },
+                        settings = settings, live = live, ranges = ranges,
+                        open = control.takeIf { sliderOpen },
+                        onTap = { c -> sliderOpen = !(sliderOpen && control == c); control = c },
+                    )
+                }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f)) {
+                // The shutter in the middle of the space left, as in a camera app.
+                Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp)) {
+                    LastShotThumb(lastShot, onOpenShot, Modifier.size(56.dp).align(Alignment.CenterStart))
+                    Box(
+                        Modifier.align(Alignment.Center).requiredSize(80.dp)
+                            .border(4.dp, colors.onSurface, CircleShape).padding(7.dp)
+                            .clip(CircleShape)
+                            .background(if (busy) colors.outline else colors.primary)
+                            .clickable(enabled = !busy) { controller.capture() },
+                    )
+                    BurstButton(burst, { burst = it }, Modifier.size(56.dp).align(Alignment.CenterEnd))
+                }
+                // Look for the viewfinder.
+                Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                    ChipSelector(
+                        selected = lookId,
+                        options = listOf<String?>(null) + presets.map { it.id },
+                        display = { id -> presets.firstOrNull { it.id == id }?.name ?: ctx.getString(R.string.camera_look_none) },
+                        onSelect = { lookId = it },
+                    )
                 }
             }
         }
+    } }
+}
 
-        // A Surface, not a background, so text in the panel gets the onSurface content colour.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Column(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Look for the viewfinder.
-            ChipSelector(
-                selected = lookId,
-                options = listOf<String?>(null) + presets.map { it.id },
-                display = { id -> presets.firstOrNull { it.id == id }?.name ?: ctx.getString(R.string.camera_look_none) },
-                onSelect = { lookId = it },
-            )
-            // Which setting the slider drives, each showing its live value (A = auto).
-            val labels = mapOf(
-                CamControl.ISO to "ISO",
-                CamControl.SHUTTER to formatShutter(settings.exposureNs ?: live.exposureNs),
-                CamControl.FOCUS to stringResource(R.string.camera_focus),
-                CamControl.EV to "EV %+.1f".format(Locale.US, settings.evSteps * ranges.evStep),
-            )
-            ConnectedChoiceRow(
-                options = CamControl.entries.filter { it != CamControl.FOCUS || ranges.minFocusDiopters > 0f }
-                    .map { it to labels.getValue(it) },
-                selected = control,
-                onSelect = { control = it },
-            )
-            ControlSlider(control, settings, live, ranges) { settings = it }
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+/** The lens buttons, over the bottom of the preview. */
+@Composable
+private fun LensRow(lenses: List<RawLens>, selected: String?, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f), CircleShape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        lenses.forEach { l ->
+            val on = l.id == selected
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clickable { onSelect(l.id) },
+                contentAlignment = Alignment.Center,
             ) {
-                LastShotThumb(lastShot, onOpenShot, Modifier.size(56.dp))
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.size(76.dp).border(4.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(8.dp)
-                        .clip(CircleShape)
-                        .background(if (busy) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-                        .clickable(enabled = !busy) { controller.capture() },
+                Text(
+                    l.zoomLabel, style = MaterialTheme.typography.labelMedium,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(56.dp))
             }
-        } }
+        }
     }
 }
 
-/** The slider for [control], plus an Auto chip. Exposure and ISO move on a log scale. */
+/** Exposure values over the preview (A = auto); tapping one opens its slider above. */
 @Composable
-private fun ControlSlider(
+private fun ExposureRow(
+    controls: List<CamControl>,
+    settings: ManualSettings,
+    live: LiveExposure,
+    ranges: CameraRanges,
+    open: CamControl?,
+    onTap: (CamControl) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        controls.forEach { c ->
+            val auto = when (c) {
+                CamControl.ISO -> settings.iso == null
+                CamControl.SHUTTER -> settings.exposureNs == null
+                CamControl.FOCUS -> settings.focusDiopters == null
+                CamControl.EV -> false
+            }
+            val label = when (c) {
+                CamControl.ISO -> "ISO"
+                CamControl.SHUTTER -> "S"
+                CamControl.FOCUS -> stringResource(R.string.camera_focus)
+                CamControl.EV -> "EV"
+            }
+            val value = when (c) {
+                CamControl.ISO -> (settings.iso ?: live.iso).toString()
+                CamControl.SHUTTER -> formatShutter(settings.exposureNs ?: live.exposureNs)
+                CamControl.FOCUS -> "%.1f".format(Locale.US, settings.focusDiopters ?: live.focusDiopters)
+                CamControl.EV -> "%+.1f".format(Locale.US, settings.evSteps * ranges.evStep)
+            }
+            val accent = if (c == open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable { onTap(c) }.padding(horizontal = 10.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    if (auto) "A $label" else label,
+                    color = accent.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium,
+                )
+                Text(value, color = accent, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+    }
+}
+
+/** How many RAW frames each shot merges: tap for the menu. */
+@Composable
+private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val desc = stringResource(R.string.camera_burst)
+    Box(modifier) {
+        Column(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (frames > 1) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+                .clickable(onClickLabel = desc) { open = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            val fg = if (frames > 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            Text("${frames}×", color = fg, style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(if (frames > 1) R.string.camera_burst_label_merge else R.string.camera_burst_label_single),
+                color = fg, style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            BURST_OPTIONS.forEach { n ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Text(if (n == 1) stringResource(R.string.camera_burst_single) else stringResource(R.string.camera_burst_frames, n))
+                    },
+                    onClick = { onSelect(n); open = false },
+                    trailingIcon = if (n == frames) ({ Icon(MaterialSymbols.Check, contentDescription = null) }) else null,
+                )
+            }
+        }
+    }
+}
+
+private val BURST_OPTIONS = listOf(1, 2, 3, 4, 6, 8, 12)
+
+/** How a setting maps to the dial: its position 0..1, the setting at a position, and its text. */
+private class DialSpec(val pos: Float, val at: (Float) -> ManualSettings, val text: (Float) -> String, val steps: Int, val auto: ManualSettings, val isAuto: Boolean)
+
+private fun dialSpec(control: CamControl, s: ManualSettings, live: LiveExposure, r: CameraRanges): DialSpec = when (control) {
+    // ISO and shutter move on a log scale.
+    CamControl.ISO -> {
+        val lo = ln(r.iso.first.toFloat()); val hi = ln(r.iso.last.toFloat())
+        val cur = (s.iso ?: live.iso.coerceIn(r.iso.first, r.iso.last)).toFloat()
+        fun iso(p: Float) = exp(lo + p * (hi - lo)).roundToInt()
+        DialSpec(((ln(cur) - lo) / (hi - lo)).coerceIn(0f, 1f), { s.copy(iso = iso(it)) }, { iso(it).toString() }, 0, s.copy(iso = null), s.iso == null)
+    }
+    CamControl.SHUTTER -> {
+        val lo = ln(r.exposureNs.first.toDouble()); val hi = ln(r.exposureNs.last.toDouble())
+        val cur = (s.exposureNs ?: live.exposureNs.coerceIn(r.exposureNs.first, r.exposureNs.last)).toDouble()
+        fun ns(p: Float) = exp(lo + p * (hi - lo)).roundToLong()
+        DialSpec(((ln(cur) - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f), { s.copy(exposureNs = ns(it)) },
+            { formatShutter(ns(it)) }, 0, s.copy(exposureNs = null), s.exposureNs == null)
+    }
+    CamControl.FOCUS -> {
+        val max = r.minFocusDiopters.coerceAtLeast(0.01f)
+        DialSpec(((s.focusDiopters ?: live.focusDiopters) / max).coerceIn(0f, 1f), { s.copy(focusDiopters = it * max) },
+            { "%.1f".format(Locale.US, it * max) }, 0, s.copy(focusDiopters = null), s.focusDiopters == null)
+    }
+    CamControl.EV -> {
+        val first = r.evSteps.first; val n = (r.evSteps.last - first).coerceAtLeast(1)
+        fun step(p: Float) = first + (p * n).roundToInt()
+        DialSpec(((s.evSteps - first).toFloat() / n).coerceIn(0f, 1f), { s.copy(evSteps = step(it)) },
+            { "%+.1f".format(Locale.US, step(it) * r.evStep) }, n, s.copy(evSteps = 0), s.evSteps == 0)
+    }
+}
+
+/**
+ * The open setting, where the lens row was: an "A" button (back to auto, closes the dial) and a
+ * tick ruler to drag sideways under a fixed centre mark, with the value above it.
+ */
+@Composable
+private fun ControlDial(
     control: CamControl,
     s: ManualSettings,
     live: LiveExposure,
     r: CameraRanges,
     onChange: (ManualSettings) -> Unit,
+    onAuto: (ManualSettings) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val isAuto = when (control) {
-            CamControl.ISO -> s.iso == null
-            CamControl.SHUTTER -> s.exposureNs == null
-            CamControl.FOCUS -> s.focusDiopters == null
-            CamControl.EV -> s.evSteps == 0
+    val spec = dialSpec(control, s, live, r)
+    val colors = MaterialTheme.colorScheme
+    val autoLabel = stringResource(R.string.camera_auto)
+    Row(
+        Modifier.fillMaxWidth()
+            .background(colors.surfaceContainer.copy(alpha = 0.6f), RoundedCornerShape(26.dp))
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .background(if (spec.isAuto) colors.primary else colors.surfaceContainerHighest)
+                .clickable(onClickLabel = autoLabel) { onAuto(spec.auto) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("A", style = MaterialTheme.typography.titleMedium, color = if (spec.isAuto) colors.onPrimary else colors.onSurface)
         }
-        FilterChip(
-            selected = isAuto,
-            onClick = {
-                onChange(when (control) {
-                    CamControl.ISO -> s.copy(iso = null)
-                    CamControl.SHUTTER -> s.copy(exposureNs = null)
-                    CamControl.FOCUS -> s.copy(focusDiopters = null)
-                    CamControl.EV -> s.copy(evSteps = 0)
-                })
-            },
-            label = { Text(stringResource(R.string.camera_auto)) },
-        )
-        Box(Modifier.weight(1f)) {
-            when (control) {
-                CamControl.ISO -> {
-                    val lo = ln(r.iso.first.toFloat()); val hi = ln(r.iso.last.toFloat())
-                    val cur = (s.iso ?: live.iso.coerceIn(r.iso.first, r.iso.last)).toFloat()
-                    EnhancedSlider("ISO", ((ln(cur) - lo) / (hi - lo)).coerceIn(0f, 1f), 0f..1f,
-                        { onChange(s.copy(iso = exp(lo + it * (hi - lo)).roundToInt())) }, decimals = 2,
-                        format = { exp(lo + it * (hi - lo)).roundToInt().toString() })
-                }
-                CamControl.SHUTTER -> {
-                    val lo = ln(r.exposureNs.first.toDouble()); val hi = ln(r.exposureNs.last.toDouble())
-                    val cur = (s.exposureNs ?: live.exposureNs.coerceIn(r.exposureNs.first, r.exposureNs.last)).toDouble()
-                    EnhancedSlider(stringResource(R.string.camera_shutter), ((ln(cur) - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f), 0f..1f,
-                        { onChange(s.copy(exposureNs = exp(lo + it * (hi - lo)).roundToLong())) }, decimals = 2,
-                        format = { formatShutter(exp(lo + it * (hi - lo)).roundToLong()) })
-                }
-                CamControl.FOCUS -> EnhancedSlider(
-                    stringResource(R.string.camera_focus_distance),
-                    s.focusDiopters ?: live.focusDiopters.coerceIn(0f, r.minFocusDiopters), 0f..r.minFocusDiopters,
-                    { onChange(s.copy(focusDiopters = it)) }, decimals = 1,
-                )
-                CamControl.EV -> EnhancedSlider(
-                    stringResource(R.string.camera_ev), s.evSteps.toFloat(),
-                    r.evSteps.first.toFloat()..r.evSteps.last.coerceAtLeast(r.evSteps.first + 1).toFloat(),
-                    { onChange(s.copy(evSteps = it.roundToInt())) }, step = 1f, decimals = 0, default = 0f,
-                    format = { "%+.1f".format(Locale.US, it * r.evStep) },
-                )
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(spec.text(spec.pos), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            RulerDial(spec.pos, spec.steps, { onChange(spec.at(it)) }, Modifier.fillMaxWidth().height(22.dp))
+        }
+    }
+}
+
+/** Ticks that slide under a centre mark; dragging left raises the value. [steps] > 0 snaps. */
+@Composable
+private fun RulerDial(pos: Float, steps: Int, onPos: (Float) -> Unit, modifier: Modifier) {
+    val current = androidx.compose.runtime.rememberUpdatedState(pos)
+    val tick = MaterialTheme.colorScheme.onSurface
+    val mark = MaterialTheme.colorScheme.primary
+    // Raw finger position, so a snapping dial still follows small drags.
+    var dragPos by remember { mutableStateOf(pos) }
+    Canvas(
+        modifier.pointerInput(steps) {
+            val span = size.width * 1.5f  // the whole range is 1.5 dial widths
+            detectHorizontalDragGestures(
+                onDragStart = { dragPos = current.value },
+            ) { change, dx ->
+                change.consume()
+                dragPos = (dragPos - dx / span).coerceIn(0f, 1f)
+                onPos(if (steps > 0) (dragPos * steps).roundToInt().toFloat() / steps else dragPos)
             }
+        },
+    ) {
+        val span = size.width * 1.5f
+        val cx = size.width / 2
+        val count = if (steps > 0) steps else 40
+        for (i in 0..count) {
+            val x = cx + (i.toFloat() / count - pos) * span
+            if (x < 0 || x > size.width) continue
+            val major = steps > 0 || i % 5 == 0
+            val fade = 1f - kotlin.math.abs(x - cx) / cx * 0.7f
+            val h = if (major) size.height * 0.8f else size.height * 0.45f
+            drawLine(tick.copy(alpha = fade), Offset(x, size.height - h), Offset(x, size.height), strokeWidth = 1.5.dp.toPx())
         }
+        drawLine(mark, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.5.dp.toPx())
     }
 }
 
 @Composable
 private fun Histogram(bins: FloatArray, modifier: Modifier = Modifier) {
-    Canvas(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x66000000))) {
+    val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+    Canvas(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f))) {
         val w = size.width / bins.size
         bins.forEachIndexed { i, v ->
             val h = v * size.height
-            drawRect(Color.White.copy(alpha = 0.8f), Offset(i * w, size.height - h), GSize(w, h))
+            drawRect(bar, Offset(i * w, size.height - h), GSize(w, h))
         }
     }
 }
