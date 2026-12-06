@@ -15,6 +15,7 @@ package com.spectrafilm.app
 import android.view.HapticFeedbackConstants
 import com.spectrafilm.engine.ColorSpace
 import com.spectrafilm.engine.OutputGamutCompress
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -372,12 +373,8 @@ internal fun RailToolContent(s: ParamsState, tool: Category, onOpen: () -> Unit)
                 s.contrastMaskShadows, OperationalParamLimits.CONTRAST_MASK_AMOUNT, on { s.contrastMaskShadows = it },
                 step = 0.05f, decimals = 2, default = d.contrastMaskShadows)
         }
-        Category.RAW_WB -> Column(Modifier.width(176.dp)) {
-            Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_warmth), s.creativeWbTemp, -100f..100f,
-                { s.creativeWbTemp = it }, step = 1f, decimals = 0, default = 0f, gradient = WARMTH_STOPS)
-            Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_tint), s.creativeWbTint, -100f..100f,
-                { s.creativeWbTint = it }, step = 1f, decimals = 0, default = 0f, gradient = TINT_STOPS)
-        }
+        // A RAW balances in Kelvin inside the decode; the full panel knows which the photo is.
+        Category.RAW_WB -> RailOpenButton(onOpen)
         Category.SAT_VIB -> Pad2D(
             title = stringResource(R.string.editor_sim_sat_vib_pad),
             x = PadAxis(stringResource(R.string.editor_sim_saturation), s.saturation, -100f..100f,
@@ -406,9 +403,19 @@ internal fun RailToolContent(s: ParamsState, tool: Category, onOpen: () -> Unit)
                 0f..4f, on { s.couplersInhibitionInterlayer = it }, step = 0.05f, decimals = 2,
                 default = d.couplersInhibitionInterlayer)
         }
-        Category.FILM_FORMAT -> Instrument(InstrumentKind.LENS_GRID, stringResource(R.string.editor_sim_film_format),
-            s.filmFormatMm, OperationalParamLimits.FILM_FORMAT_MM, { s.filmFormatMm = it }, Modifier.width(176.dp),
-            step = 1f, decimals = 0, default = d.filmFormatMm)
+        // Gauges only: a drag control here caught swipes along the rail.
+        Category.FILM_FORMAT -> androidx.compose.foundation.layout.FlowRow(
+            Modifier.width(200.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FILM_FORMAT_PRESETS.forEach { (name, mm) ->
+                androidx.compose.material3.FilterChip(
+                    selected = s.filmFormatMm == mm,
+                    onClick = { s.filmFormatMm = mm },
+                    label = { Text(name) },
+                )
+            }
+        }
         Category.GRAIN -> Row {
             Instrument(InstrumentKind.KNOB, stringResource(R.string.editor_grain_particle_area), s.grainParticleAreaUm2,
                 OperationalParamLimits.GRAIN_PARTICLE_AREA_UM2, on { s.grainParticleAreaUm2 = it }, step = 0.2f, decimals = 2,

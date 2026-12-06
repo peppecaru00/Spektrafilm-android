@@ -307,6 +307,16 @@ object RawDecoder {
         return EmbeddedRawPreview(jpeg, width = meta[1], height = meta[2], libRawFlip = meta[3])
     }
 
+    /**
+     * The camera's as-shot WB multipliers (R,G,B) and its XYZ->camera matrix (row-major 3x3),
+     * read from metadata only. Null when the file does not record them.
+     */
+    fun cameraWhiteBalance(fd: Int): Pair<DoubleArray, DoubleArray>? {
+        val out = DoubleArray(12)
+        if (!nativeCameraWhiteBalance(fd, out)) return null
+        return out.copyOfRange(0, 3) to out.copyOfRange(3, 12)
+    }
+
     /** Decode a fully-read RAW/DNG byte array to linear ProPhoto RGB (via ACES2065-1). */
     fun decodeToLinear(
         bytes: ByteArray,
@@ -529,6 +539,9 @@ object RawDecoder {
         halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float, highlightRecovery: Float, exposureEv: Float,
         cancellationToken: Long, scratchFd: Int, admittedBytes: Long,
     ): NativeResult
+
+    /** As-shot WB metadata; out = {cam_mul R,G,B, cam_xyz 3x3}. See raw_preview.h. */
+    private external fun nativeCameraWhiteBalance(fd: Int, out: DoubleArray): Boolean
 
     /** Embedded camera JPEG; outMeta = {status, width, height, flip}. See raw_preview.h. */
     private external fun nativeExtractPreview(fd: Int, minLongEdge: Int, outMeta: IntArray): ByteArray?

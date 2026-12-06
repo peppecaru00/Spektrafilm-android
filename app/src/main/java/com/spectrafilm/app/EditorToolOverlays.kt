@@ -37,6 +37,7 @@ internal fun EditorToolOverlays(
     sampleReady: Boolean,
     loadSourceCachedForZoom: suspend (maxEdge: Int) -> DecodedSourceCache.Lease,
     statusState: MutableState<String>,
+    rawSourceUri: android.net.Uri? = null,
 ) {
     val previewTickState = screen.previewTickState
     val snackbarHost = screen.snackbarHost
@@ -88,12 +89,29 @@ internal fun EditorToolOverlays(
                                     try { avgRgb(crop) } finally { crop.close() }
                                 }
                             }
-                            CreativeWhiteBalance.solveNeutral(
-                                avg.first, avg.second, avg.third,
-                                state.creativeWbTemp, state.creativeWbTint,
-                            )
-                        }.onSuccess { (t, ti) ->
-                            state.creativeWbTemp = t; state.creativeWbTint = ti
+                            val rawUri = rawSourceUri
+                            if (rawUri != null) {
+                                // RAW: solve the decode's own Kelvin/tint, as the desktop does.
+                                val asShot = withContext(dispatchers.io) { RawWhiteBalance.asShotFor(ctx, rawUri) }
+                                val (k, t) = RawWhiteBalance.shown(state.rawWhiteBalance, state.rawTemperature, state.rawTint, asShot)
+                                val solved = RawWhiteBalance.solveNeutral(avg.first, avg.second, avg.third, k, t)
+                                    ?: error("degenerate sample")
+                                val apply: () -> Unit = {
+                                    state.rawWhiteBalance = com.spectrafilm.libraw.WhiteBalance.CUSTOM
+                                    state.rawTemperature = solved.first
+                                    state.rawTint = solved.second
+                                }
+                                apply
+                            } else {
+                                val (t, ti) = CreativeWhiteBalance.solveNeutral(
+                                    avg.first, avg.second, avg.third,
+                                    state.creativeWbTemp, state.creativeWbTint,
+                                )
+                                val apply: () -> Unit = { state.creativeWbTemp = t; state.creativeWbTint = ti }
+                                apply
+                            }
+                        }.onSuccess { apply ->
+                            apply()
                             status = ctx.getString(R.string.editor_status_wb_set)
                         }.onFailure {
                             Diag.w("white balance sample failed: ${it.message}")

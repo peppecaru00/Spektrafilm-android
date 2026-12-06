@@ -3,6 +3,7 @@
 //
 // Embedded camera-JPEG extraction. See raw_preview.h for the contract.
 #include "raw_preview.h"
+#include "dng_gain_map.h"
 
 #include <algorithm>
 #include <memory>
@@ -129,7 +130,32 @@ EmbeddedPreview extractEmbeddedPreview(int fd, int minLongEdge) try {
     return out;
 }
 
+bool readCameraWhiteBalance(int fd, double out[12]) try {
+    PreadDatastream stream(fd);
+    if (!stream.valid()) return false;
+    auto raw = std::make_unique<LibRaw>();
+    raw->imgdata.rawparams.max_raw_memory_mb = 128;
+    if (raw->open_datastream(&stream) != LIBRAW_SUCCESS) return false;
+    const auto& color = raw->imgdata.color;
+    for (int c = 0; c < 3; ++c) out[c] = color.cam_mul[c];
+    // LibRaw leaves cam_xyz empty for DNGs: take the DNG's D65 ColorMatrix (21), else the first.
+    const auto& dng = color.dng_color[color.dng_color[1].illuminant == 21 ? 1 : 0];
+    const bool placeholder = phonedng::isPlaceholderRgbCam(color.rgb_cam);
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) {
+            double v = color.cam_xyz[r][c];
+            if (color.cam_xyz[0][0] == 0) v = dng.colormatrix[r][c];
+            if (placeholder) v = phonedng::kFallbackXyzToCam[r][c];
+            out[3 + r * 3 + c] = v;
+        }
+    return out[0] > 0 && out[1] > 0 && out[2] > 0;
+} catch (...) {
+    return false;
+}
+
 #else  // !SFRAW_PREVIEW_HAVE_LIBRAW
+
+bool readCameraWhiteBalance(int, double*) { return false; }
 
 EmbeddedPreview extractEmbeddedPreview(int, int) {
     EmbeddedPreview out;

@@ -33,7 +33,7 @@ object ContrastCurve {
     private const val GAMMA_MAX = 2.0f
 
     /** Fixed control-point x grid (includes [PIVOT] so mid-gray is pinned exactly). 7 ≤ 16-pt cap. */
-    private val GRID = floatArrayOf(0f, 0.15f, 0.30f, PIVOT, 0.64f, 0.82f, 1f)
+    private val GRID = floatArrayOf(0f, 0.05f, 0.15f, 0.30f, PIVOT, 0.64f, 0.82f, 0.94f, 1f)
 
     /** LUT resolution used to evaluate a user-drawn master curve when composing under contrast. */
     private const val LUT_N = 256
@@ -44,22 +44,27 @@ object ContrastCurve {
     /**
      * Evaluate the contrast S-curve at [x] for [contrast]. Passes through (0,0), ([PIVOT],[PIVOT]),
      * (1,1) with matched slope [gamma] at the pivot; monotonic for all contrasts.
+     *
+     * [highlights] and [shadows] (-100..100) bend each half on its own: the half's exponent is
+     * scaled by 2^(-shadows/100) below the pivot (+ lifts) and 2^(highlights/100) above it
+     * (+ brightens). Mid-grey and the end points stay put and the curve stays monotonic.
      */
-    fun curveAt(x: Float, contrast: Float): Float {
+    fun curveAt(x: Float, contrast: Float, highlights: Float = 0f, shadows: Float = 0f): Float {
         val xc = x.coerceIn(0f, 1f)
         val g = gamma(contrast).toDouble()
         val p = PIVOT
         val y = if (xc < p) {
-            p * (xc / p).toDouble().pow(g)
+            p * (xc / p).toDouble().pow(g * 2.0.pow(-shadows / 100.0))
         } else {
-            1.0 - (1f - p) * ((1f - xc) / (1f - p)).toDouble().pow(g)
+            1.0 - (1f - p) * ((1f - xc) / (1f - p)).toDouble().pow(g * 2.0.pow(highlights / 100.0))
         }
         return y.toFloat().coerceIn(0f, 1f)
     }
 
-    /** The contrast curve as tone-curve control points, or empty (strict no-op) when [contrast] is 0. */
-    fun points(contrast: Float): List<Pair<Float, Float>> =
-        if (contrast == 0f) emptyList() else GRID.map { it to curveAt(it, contrast) }
+    /** The curve as tone-curve control points, or empty (strict no-op) when all three are 0. */
+    fun points(contrast: Float, highlights: Float = 0f, shadows: Float = 0f): List<Pair<Float, Float>> =
+        if (contrast == 0f && highlights == 0f && shadows == 0f) emptyList()
+        else GRID.map { it to curveAt(it, contrast, highlights, shadows) }
 
     /**
      * Compose contrast UNDER a user-drawn [userMaster]: the engine applies master as out = curve(in),
@@ -69,11 +74,16 @@ object ContrastCurve {
      *   • the plain contrast [points] when the user curve is identity/empty,
      *   • else the composite sampled at [GRID]: (x, userMaster(contrastCurve(x))).
      */
-    fun composeMaster(userMaster: List<Pair<Float, Float>>, contrast: Float): List<Pair<Float, Float>> {
-        if (contrast == 0f) return userMaster
-        if (ToneCurveMath.isIdentity(userMaster)) return points(contrast)
+    fun composeMaster(
+        userMaster: List<Pair<Float, Float>>,
+        contrast: Float,
+        highlights: Float = 0f,
+        shadows: Float = 0f,
+    ): List<Pair<Float, Float>> {
+        if (contrast == 0f && highlights == 0f && shadows == 0f) return userMaster
+        if (ToneCurveMath.isIdentity(userMaster)) return points(contrast, highlights, shadows)
         val lut = ToneCurveMath.sample(userMaster, LUT_N)
-        return GRID.map { x -> x to lutLookup(lut, curveAt(x, contrast)) }
+        return GRID.map { x -> x to lutLookup(lut, curveAt(x, contrast, highlights, shadows)) }
     }
 
     /** Linear-interpolated lookup of an evenly-spaced [lut] (x in [0,1]). */

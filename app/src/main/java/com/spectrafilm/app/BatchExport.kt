@@ -324,6 +324,8 @@ private suspend fun exportBatchPhoto(
         rawHighlightRecovery = state.rawHighlightRecovery,
         rawExposureEv = state.rawExposureEv,
         straightenDegrees = state.straightenDegrees,
+        localShadows = state.shadows,
+        localHighlights = state.highlights,
     )
     val srcExif = withContext(io) { readSourceExif(app, source.uri, keepGps = keepGps) }
     val frameCaption = FrameCaptions.text(border.look, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))

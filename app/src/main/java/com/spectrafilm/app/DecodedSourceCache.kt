@@ -227,6 +227,8 @@ internal class DecodedSourceCache(
         val highlightRecovery: Float = 0f,
         val exposureEv: Float = 0f,
         val straightenDegrees: Float = 0f,
+        val localShadows: Float = 0f,
+        val localHighlights: Float = 0f,
     )
 
     /** Publication authority for one immutable logical decode request. */

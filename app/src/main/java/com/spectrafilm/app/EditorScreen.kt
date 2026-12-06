@@ -447,11 +447,16 @@ internal fun EditorScreen(
     // preview: while it is open the preview is drawn without the engine crop
     // (EditorPreviewEffects), so the crop frame can sit on the whole photo.
     val cropOpenNow = toolUi.cropOpen
-    var cropOpenSeen by remember { mutableStateOf(cropOpenNow) }
     LaunchedEffect(cropOpenNow) {
         if (cropOpenNow) activeCategory = null
-        if (cropOpenNow != cropOpenSeen) {
-            cropOpenSeen = cropOpenNow
+    }
+    // Crop renders the uncut frame; the rest of the editor (and the Frame tab's border half)
+    // the cropped photo: re-render when that flips.
+    val cropFreeNow = toolUi.cropFreeRender
+    var cropFreeSeen by remember { mutableStateOf(cropFreeNow) }
+    LaunchedEffect(cropFreeNow) {
+        if (cropFreeNow != cropFreeSeen) {
+            cropFreeSeen = cropFreeNow
             previewTick++
         }
     }
@@ -1177,14 +1182,15 @@ internal fun EditorScreen(
     // The Crop tab draws its frame on the photo only once the preview on screen is the
     // crop-free render; until then it shows the photo as it was and a loading panel.
     val cropFreePreview by screen.cropFreePreviewState
-    val cropCanvasBmp = preview?.takeIf { toolUi.cropOpen && it === cropFreePreview && !it.isRecycled }
+    val cropCanvasBmp = preview?.takeIf { toolUi.cropFreeRender && it === cropFreePreview && !it.isRecycled }
     val cropDraft = cropCanvasBmp?.let {
         rememberCropDraft(it, state.crop, state.cropCenter, state.cropSize, state.straightenDegrees, cropDraftEpoch)
     }
     SideEffect { cropDraftRef.value = if (toolUi.cropOpen) cropDraft else null }
     // The Frame tab shows the photo with its frame, painted by the export's own renderer.
     val frameCanvasBmp = preview?.takeIf {
-        activeCategory == Category.FRAME && !it.isRecycled && !exportOptions.frameSpec.isNone
+        (activeCategory == Category.FRAME || toolUi.cropOpen && toolUi.cropBorder) &&
+            !it.isRecycled && !exportOptions.frameSpec.isNone
     }
     val ownCanvas = cropDraft != null || frameCanvasBmp != null
     val previewRegion: @Composable (controlsBottomInset: Dp, editOpen: Boolean) -> Unit = { panelInset, editOpen ->
@@ -1380,14 +1386,18 @@ internal fun EditorScreen(
                 cropPanelContent = {
                     // The Frame tab: crop and the film border, one at a time so the
                     // floating panel keeps its height.
-                    var border by rememberSaveable { mutableStateOf(false) }
+                    val border = toolUi.cropBorder
                     ConnectedChoiceRow(
                         options = listOf(
                             false to stringResource(R.string.tool_crop_title),
                             true to stringResource(R.string.editor_category_frame),
                         ),
                         selected = border,
-                        onSelect = { border = it },
+                        onSelect = {
+                            // The border is drawn around the photo as cropped so far.
+                            if (it) commitCropDraft()
+                            toolVm.onAction(EditorToolAction.SetCropBorder(it))
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                     if (border) {
@@ -1424,6 +1434,7 @@ internal fun EditorScreen(
                     sampleReady = sampleReady,
                     loadSourceCachedForZoom = { loadSourceCachedForZoom(it) },
                     statusState = statusState,
+                    rawSourceUri = sourceUri.takeIf { isRawSource },
                 )
             }
 

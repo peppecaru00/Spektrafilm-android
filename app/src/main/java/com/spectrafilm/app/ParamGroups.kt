@@ -115,7 +115,7 @@ data class RawImportUiParams(
     val rawTint: Float = 1f,
     val rawHotPixels: Boolean = false,
     val rawChromaNoise: Float = 0f,
-    val rawHighlightRecovery: Float = 0f,
+    val rawHighlightRecovery: Float = 1f,  // LibRaw reconstruction on: the decoder keeps exposure (raw_decoder.cpp)
     val rawExposureEv: Float = 0f,
 )
 
@@ -125,6 +125,10 @@ data class LookUiParams(
     val creativeWbTint: Float = 0f,
     val balanceToFilmStock: Boolean = false,
     val contrast: Float = 0f,
+    /** -100..100: brighten (+) or darken (-) the tones above mid-grey. */
+    val highlights: Float = 0f,
+    /** -100..100: lift (+) or deepen (-) the tones below mid-grey. */
+    val shadows: Float = 0f,
     val saturation: Float = 0f,
     val vibrance: Float = 0f,
     val gamutCompress: Float = 0f,

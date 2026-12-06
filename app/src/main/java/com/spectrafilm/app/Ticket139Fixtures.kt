@@ -116,6 +116,8 @@ internal object Ticket139Fixtures {
         creativeWbTint = -4f
         balanceToFilmStock = true
         contrast = 8f
+        highlights = 5f
+        shadows = -3f
         saturation = 6f
         vibrance = 4f
         gamutCompress = 3f

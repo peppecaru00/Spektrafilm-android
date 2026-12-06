@@ -340,6 +340,8 @@ private suspend fun renderFrame(
         rawHighlightRecovery = state.rawHighlightRecovery,
         rawExposureEv = state.rawExposureEv,
         straightenDegrees = state.straightenDegrees,
+        localShadows = state.shadows,
+        localHighlights = state.highlights,
     )
     val image = decodeSourceRequest(request, EXPORT_MAX_EDGE_PX, io).image
     var adjustments = state.localAdjustments

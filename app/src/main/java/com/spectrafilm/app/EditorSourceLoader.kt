@@ -67,6 +67,8 @@ internal class EditorSourceLoader(
             rawHighlightRecovery = state.rawHighlightRecovery,
             rawExposureEv = state.rawExposureEv,
             straightenDegrees = state.straightenDegrees,
+            localShadows = state.shadows,
+            localHighlights = state.highlights,
         )
     }
 
@@ -101,6 +103,8 @@ internal class EditorSourceLoader(
                 highlightRecovery = decode.rawHighlightRecovery,
                 exposureEv = decode.rawExposureEv,
                 straightenDegrees = decode.straightenDegrees,
+                localShadows = decode.localShadows,
+                localHighlights = decode.localHighlights,
             )
             // Begin publication authority in the same main-thread turn as the snapshot. An
             // older caller cannot resume later and reorder itself ahead of a newer UI state.

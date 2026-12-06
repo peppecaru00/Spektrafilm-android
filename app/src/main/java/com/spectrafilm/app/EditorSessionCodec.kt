@@ -118,6 +118,9 @@ internal object EditorSessionDocumentCodec {
         val sourceBytes: Long,
         val toolBytes: Long,
         val exportBytes: Long,
+        /** export.options.frame, present only for a non-default frame: its nodes and depth. */
+        val frameNodes: Long = 0L,
+        val frameMaxDepth: Int = 0,
     ) {
         val maximumRetentionStep: Int = undoCount + redoCount +
             (if (clipboard != null) 1 else 0) + (if (base != null) 1 else 0)
@@ -176,14 +179,14 @@ internal object EditorSessionDocumentCodec {
                 add("export" to exportBytes)
             }
 
-            var nodes = EditorSessionDocumentCodec.FIXED_ROOT_NODES + current.snapshotNodes +
+            var nodes = EditorSessionDocumentCodec.FIXED_ROOT_NODES + frameNodes + current.snapshotNodes +
                 undo.nodeCount(selection.undoDropped) + redo.nodeCount(selection.redoDropped)
             committed?.let { nodes += it.snapshotNodes }
             nodes += retainedBase?.paramsNodes?.toLong() ?: 1L
             nodes += retainedFull?.paramsNodes?.toLong() ?: 1L
             nodes += retainedClipboard?.paramsNodes?.toLong() ?: 1L
 
-            var maxDepth = EditorSessionDocumentCodec.FIXED_ROOT_MAX_DEPTH
+            var maxDepth = maxOf(EditorSessionDocumentCodec.FIXED_ROOT_MAX_DEPTH, frameMaxDepth)
             maxDepth = maxOf(
                 maxDepth,
                 current.paramsMaxDepth + EditorSessionDocumentCodec.DIRECT_PARAMS_DEPTH_OFFSET,
@@ -435,6 +438,9 @@ internal object EditorSessionDocumentCodec {
             put("runtimeRunId", document.export.runtimeRunId ?: JSONObject.NULL)
             put("options", exportOptionsToJson(document.export.options))
         }
+        // The frame is an open-ended object, so it is measured rather than counted in the fixed root.
+        val frame = document.export.options.frame.takeUnless { it.isDefault }
+            ?.let { AtomicJsonStore.measureText(it.toJson().toString(), limits) }
         return CostProfile(
             document = document,
             current = current.cost,
@@ -449,6 +455,9 @@ internal object EditorSessionDocumentCodec {
             sourceBytes = encodedSmallObjectBytes(sourceToJson(document.source)),
             toolBytes = encodedSmallObjectBytes(toolJson),
             exportBytes = encodedSmallObjectBytes(exportJson),
+            frameNodes = frame?.nodeCount?.toLong() ?: 0L,
+            // root > export > options > frame
+            frameMaxDepth = frame?.let { it.maxDepth + 3 } ?: 0,
         )
     }
 

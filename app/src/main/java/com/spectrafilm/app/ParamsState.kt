@@ -140,6 +140,8 @@ class ParamsState {
     // master tone curve in toParams (ContrastCurve), so it drives the wired, parity-gated tone-curve
     // stage. Hue-neutral (master = all channels). Lives in the Tone Curve panel; gated by its switch.
     var contrast by lookGroup.field({ it.contrast }) { copy(contrast = it) }
+    var highlights by lookGroup.field({ it.highlights }) { copy(highlights = it) }
+    var shadows by lookGroup.field({ it.shadows }) { copy(shadows = it) }
 
     // Creative Saturation / Vibrance [-100,100]; 0 = identity. NOT SpektraParams fields — applied as a
     // post-engine Oklab chroma grade on the output buffer (ColorGrade), so the engine + parity suite

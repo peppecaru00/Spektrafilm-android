@@ -82,6 +82,11 @@ struct EmbeddedPreview {
 // The caller keeps ownership of fd; it is duplicated internally.
 EmbeddedPreview extractEmbeddedPreview(int fd, int minLongEdge);
 
+// As-shot white balance metadata, read by opening the file only (no unpack):
+// out[0..2] = camera WB multipliers R,G,B (cam_mul), out[3..11] = the first
+// three rows of LibRaw's cam_xyz (XYZ -> camera). False if unavailable.
+bool readCameraWhiteBalance(int fd, double out[12]);
+
 }  // namespace spectrafilm
 
 #endif  // SPECTRAFILM_RAW_PREVIEW_H

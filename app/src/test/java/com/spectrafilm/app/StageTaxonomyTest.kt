@@ -85,7 +85,7 @@ class StageTaxonomyTest {
         assertEquals(Category.EXPOSURE, categoriesOf(Stage.RAW).first())
         assertEquals(Category.SIMULATION, categoriesOf(Stage.LOOKS).first())
         assertEquals(Category.CONTRAST_MASK, categoriesOf(Stage.LIGHT).first())
-        assertEquals(Category.RAW_WB, categoriesOf(Stage.COLOR).first())
+        assertEquals(Category.SAT_VIB, categoriesOf(Stage.COLOR).first())
         assertEquals(Category.FILM_FORMAT, categoriesOf(Stage.FILM).first())
         assertEquals(Category.PRINT_EXPOSURE, categoriesOf(Stage.PRINT).first())
         assertEquals(Category.LENS_BLUR, categoriesOf(Stage.EFFECTS).first())
@@ -117,8 +117,11 @@ class ToolVisibilityTest {
         // Every Edit section left in the simplified editor still opens on a tool.
         val shownSections = stagesOf(EditorMode.EDIT).filter { s -> categoriesOf(s).any(simple::shown) }
         assertEquals(listOf(Stage.COLOR, Stage.FILM), shownSections)
-        assertTrue(Category.entries.filter { it !in ADVANCED_TOOLS }.all(simple::shown))
-        assertTrue(Category.entries.all(ToolVisibility(showAll = true, isRaw = true)::shown))
+        assertTrue(Category.entries.filter { it !in ADVANCED_TOOLS && it != Category.SAT_VIB }.all(simple::shown))
+        // Saturation / vibrance are retired (HSL replaces them): hidden even with every tool on.
+        val all = ToolVisibility(showAll = true, isRaw = true)
+        assertTrue(Category.entries.filter { it != Category.SAT_VIB }.all(all::shown))
+        assertTrue(!all.shown(Category.SAT_VIB))
         // RAW cleanup is RAW-only either way.
         assertTrue(!ToolVisibility(showAll = true, isRaw = false).shown(Category.RAW_CLEANUP))
     }

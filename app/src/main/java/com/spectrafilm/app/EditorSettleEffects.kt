@@ -62,7 +62,7 @@ internal fun EditorSettleEffects(
         recipeAccess,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
         state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
-        state.straightenDegrees,
+        state.straightenDegrees, state.shadows, state.highlights,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
         state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) {
@@ -106,7 +106,7 @@ internal fun EditorSettleEffects(
     LaunchedEffect(snapshot, recipeKey, recipeReady, rotation,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
         state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
-        state.straightenDegrees,
+        state.straightenDegrees, state.shadows, state.highlights,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
         state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) {

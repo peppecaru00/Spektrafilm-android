@@ -15,7 +15,7 @@ class StageChromeTest {
         assertEquals(Category.EXPOSURE, modeTapTarget(EditorMode.RAW, null))
         // The simplified editor opens Edit on its first tool it actually shows.
         val simple = ToolVisibility(showAll = false)
-        assertEquals(Category.RAW_WB, modeTapTarget(EditorMode.EDIT, null, shown = simple::shown))
+        assertEquals(Category.SELECTIVE_COLOR, modeTapTarget(EditorMode.EDIT, null, shown = simple::shown))
         assertEquals(Category.MASKS, modeTapTarget(EditorMode.MASKS, Category.GRAIN))
     }
 

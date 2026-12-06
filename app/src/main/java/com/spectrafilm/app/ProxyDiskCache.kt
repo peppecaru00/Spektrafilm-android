@@ -210,6 +210,8 @@ internal object ProxyDiskCache {
             if (request.straightenDegrees != 0f) {
                 append("str=").append(request.straightenDegrees.toRawBits()).append('\n')
             }
+            if (request.localShadows != 0f) append("lsh=").append(request.localShadows.toRawBits()).append('\n')
+            if (request.localHighlights != 0f) append("lhi=").append(request.localHighlights.toRawBits()).append('\n')
         }
         val hash = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(StandardCharsets.UTF_8))
         return hash.toHex()

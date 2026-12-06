@@ -392,6 +392,8 @@ object Presets {
 
         put("grade", JSONObject().apply {
             put("contrast", s.contrast.toDouble())
+            put("highlights", s.highlights.toDouble())
+            put("shadows", s.shadows.toDouble())
             put("saturation", s.saturation.toDouble())
             put("vibrance", s.vibrance.toDouble())
             put("gamutCompress", s.gamutCompress.toDouble())
@@ -635,6 +637,8 @@ object Presets {
 
         o.optJSONObject("grade")?.let { g ->
             s.contrast = g.f("contrast", s.contrast)
+            s.highlights = g.f("highlights", s.highlights)
+            s.shadows = g.f("shadows", s.shadows)
             s.saturation = g.f("saturation", s.saturation)
             s.vibrance = g.f("vibrance", s.vibrance)
             s.gamutCompress = g.f("gamutCompress", s.gamutCompress)

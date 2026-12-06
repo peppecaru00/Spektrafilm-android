@@ -752,6 +752,14 @@ JNI(jobject, nativeDecodeFd)(JNIEnv* env, jobject, jint fd, jint wbMode,
 // (outMeta = {status, width, height, flip}); the JPEG bytes are returned only
 // for SFRAW_PREVIEW_OK. A failed Java allocation leaves the VM's pending
 // OutOfMemoryError for the caller.
+JNI(jboolean, nativeCameraWhiteBalance)(JNIEnv* env, jobject, jint fd, jdoubleArray out) {
+    if (out == nullptr || env->GetArrayLength(out) < 12) return JNI_FALSE;
+    double values[12]{};
+    if (!spectrafilm::readCameraWhiteBalance(fd, values)) return JNI_FALSE;
+    env->SetDoubleArrayRegion(out, 0, 12, values);
+    return JNI_TRUE;
+}
+
 JNI(jbyteArray, nativeExtractPreview)(JNIEnv* env, jobject, jint fd,
                                       jint minLongEdge, jintArray outMeta) {
     if (outMeta == nullptr || env->GetArrayLength(outMeta) < 4) return nullptr;

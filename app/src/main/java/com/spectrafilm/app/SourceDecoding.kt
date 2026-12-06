@@ -48,6 +48,9 @@ internal data class SourceDecodeRequest(
     val rawExposureEv: Float = 0f,
     /** Free-angle straighten, degrees clockwise, applied after [rotation]; see Straighten.kt. */
     val straightenDegrees: Float = 0f,
+    /** RAW-tab Highlights / Shadows (LocalTone), -100..100; baked into the linear decode. */
+    val localShadows: Float = 0f,
+    val localHighlights: Float = 0f,
 )
 
 internal data class SourceDecodeResult(
@@ -108,7 +111,9 @@ internal fun decodeIdentityOf(request: SourceDecodeRequest): String = with(reque
         (if (rawHighlightRecovery > 0f) ";hlr=${rawHighlightRecovery.toRawBits()}" else "") +
         (if (rawExposureEv != 0f) ";rev=${rawExposureEv.toRawBits()}" else "") +
         // Likewise appended only when non-zero, so unstraightened identities are unchanged.
-        (if (straightenDegrees != 0f) ";str=${straightenDegrees.toRawBits()}" else "")
+        (if (straightenDegrees != 0f) ";str=${straightenDegrees.toRawBits()}" else "") +
+        (if (localShadows != 0f) ";lsh=${localShadows.toRawBits()}" else "") +
+        (if (localHighlights != 0f) ";lhi=${localHighlights.toRawBits()}" else "")
 }
 
 /**
@@ -305,6 +310,10 @@ internal suspend fun decodeSourceRequest(
                     isCancelled,
                 )
             }
+            LocalTone.applyInPlace(
+                data, rotated.width, rotated.height,
+                request.localShadows, request.localHighlights, isCancelled,
+            )
         }
         if (isCancelled()) throw CancellationException("source decode cancelled")
         Diag.i("decode kind=${request.kind.name} ${rotated.width}x${rotated.height} maxEdge=$maxEdge")

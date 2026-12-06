@@ -20,6 +20,7 @@
  * compile the real SFRAW_HAVE_LIBRAW decode path.
  */
 #include "raw_decoder.h"
+#include "dng_gain_map.h"
 #include "fd_read_all.h"
 #include "raw_input_snapshot.h"
 #include "raw_decode_budget.h"
@@ -2577,6 +2578,44 @@ void applyParityParams(LibRaw& raw, const DecodeOptions& options) {
     }
 }
 
+// Lens-shading GainMaps from the DNG's OpcodeList2 (see dng_gain_map.h), applied to
+// the Bayer store before demosaic, the stage the DNG spec puts them at.
+unsigned rawBlackAt(const void* ctx, int row, int col) {
+    LibRaw& raw = *const_cast<LibRaw*>(static_cast<const LibRaw*>(ctx));
+    const auto& c = raw.imgdata.color;
+    unsigned black = c.black + c.cblack[raw.COLOR(row, col) & 3];
+    if (c.cblack[4] > 0 && c.cblack[5] > 0 && c.cblack[4] * c.cblack[5] <= 4096 - 6) {
+        black += c.cblack[6 + (row % c.cblack[4]) * c.cblack[5] + col % c.cblack[5]];
+    }
+    return black;
+}
+
+void applyDngGainMaps(LibRaw& raw) {
+    const auto& op = raw.imgdata.color.dng_levels.rawopcodes[1];
+    auto& rawData = raw.imgdata.rawdata;
+    const auto& sizes = raw.imgdata.sizes;
+    const unsigned filters = raw.imgdata.idata.filters;
+    if (op.data == nullptr || op.len == 0 || rawData.raw_image == nullptr ||
+        filters <= 1000U || filters == UINT32_MAX || sizes.raw_pitch < 2U) {
+        return;
+    }
+    gainmap::RawStore store{
+        rawData.raw_image, int(sizes.raw_pitch / 2U), sizes.top_margin, sizes.left_margin,
+        sizes.width, sizes.height, raw.imgdata.color.maximum, rawBlackAt, &raw,
+    };
+    if (sizes.top_margin + sizes.height > sizes.raw_height ||
+        sizes.left_margin + sizes.width > sizes.raw_width) {
+        return;
+    }
+    const int applied = gainmap::applyOpcodeList2(
+        static_cast<const uint8_t*>(op.data), op.len, store);
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_INFO, "sfraw", "dng gain maps applied=%d", applied);
+#else
+    (void)applied;
+#endif
+}
+
 // The geometry raw_inset_crop.h needs, read once unpack() has finalized it.
 rawcrop::InsetGeometry insetGeometryOf(const LibRaw& raw) {
     const auto& s = raw.imgdata.sizes;
@@ -2749,6 +2788,14 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
 #endif
         }
     }
+    if (source.isDng) {
+        applyDngGainMaps(raw);
+        auto& rgbCam = raw.imgdata.color.rgb_cam;
+        if (phonedng::isPlaceholderRgbCam(rgbCam)) {
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c) rgbCam[r][c] = phonedng::kFallbackRgbCam[r][c];
+        }
+    }
     if (cancellationRequested(options)) return cancellationFailure();
     // The usable-area box LibRaw reported (raw_inset_crops[0]), captured in the geometry
     // unpack() finalized, before dcraw_process() rewrites sizes for its output.
@@ -2840,9 +2887,22 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
     }
     const auto* src16 = reinterpret_cast<const uint16_t*>(image->data);
     const auto* src8 = reinterpret_cast<const uint8_t*>(image->data);
-    const float processedScale = image->bits == 16
+    // Highlight reconstruction makes dcraw scale the WB multipliers by the LARGEST one
+    // (scale_colors: dmax is not reset to dmin), darkening the whole frame by
+    // max/min of the multipliers. pre_mul[] is left divided by that dmax, so 1/min
+    // undoes it: same exposure as clip mode, with the rebuilt highlights above 1.0.
+    float highlightGain = 1.0f;
+    if (raw.imgdata.params.highlight != 0) {
+        float lo = 0.0f;
+        for (int c = 0; c < 4; ++c) {
+            const float m = raw.imgdata.color.pre_mul[c];
+            if (m > 0.0f && (lo == 0.0f || m < lo)) lo = m;
+        }
+        if (lo > 0.0f && lo < 1.0f) highlightGain = 1.0f / lo;
+    }
+    const float processedScale = (image->bits == 16
         ? (1.0f / 65535.0f)
-        : (1.0f / 255.0f);
+        : (1.0f / 255.0f)) * highlightGain;
 
     // Cap the longest edge to options.maxLongEdge (proxy bound) DURING the uint16->float
     // copy: subsample img->data straight into the final-sized buffer so we never hold a

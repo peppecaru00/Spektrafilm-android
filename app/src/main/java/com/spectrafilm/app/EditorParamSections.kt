@@ -150,7 +150,12 @@ internal fun InputSection(s: ParamsState, onEditCrop: () -> Unit) {
 }
 
 @Composable
-internal fun ImportRawSection(s: ParamsState, isRaw: Boolean, onPickNeutral: () -> Unit = {}) {
+internal fun ImportRawSection(
+    s: ParamsState,
+    isRaw: Boolean,
+    asShot: Pair<Float, Float>? = null,
+    onPickNeutral: () -> Unit = {},
+) {
     var expanded by remember { mutableStateOf(true) }
     SectionCard(stringResource(R.string.editor_wb_title), expanded, { expanded = it }) {
         // The eyedropper + creative warmth/tint work on EVERY source, so they're shown FIRST and
@@ -165,14 +170,49 @@ internal fun ImportRawSection(s: ParamsState, isRaw: Boolean, onPickNeutral: () 
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        // Gradient bars (instrument catalogue: gradBar): the colour under the thumb is the
-        // shift being applied, so the direction reads without the number.
-        Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_warmth), s.creativeWbTemp, -100f..100f,
-            { s.creativeWbTemp = it }, step = 1f, decimals = 0, default = 0f, gradient = WARMTH_STOPS)
-        InstrumentTooltip(stringResource(R.string.editor_wb_warmth_tooltip))
-        Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_tint), s.creativeWbTint, -100f..100f,
-            { s.creativeWbTint = it }, step = 1f, decimals = 0, default = 0f, gradient = TINT_STOPS)
-        InstrumentTooltip(stringResource(R.string.editor_wb_tint_tooltip))
+        if (isRaw) {
+            // RAW: white balance happens in the decode, in Kelvin, like the desktop. Moving a
+            // slider switches to Custom, starting from what the current mode stands for.
+            val (shownK, shownTint) = RawWhiteBalance.shown(s.rawWhiteBalance, s.rawTemperature, s.rawTint, asShot)
+            fun setCustom(k: Float, tint: Float) {
+                s.rawWhiteBalance = WhiteBalance.CUSTOM
+                s.rawTemperature = k
+                s.rawTint = tint
+            }
+            Dropdown(stringResource(R.string.editor_wb_camera), s.rawWhiteBalance, WhiteBalance.entries.toList(),
+                { it.name.lowercase().replace('_', ' ') }, { s.rawWhiteBalance = it })
+            EnhancedSlider(
+                stringResource(R.string.editor_wb_temperature), shownK, RawWhiteBalance.MIN_K..RawWhiteBalance.MAX_K,
+                { setCustom(it, shownTint) },
+                step = 50f, decimals = 0,
+                tooltip = stringResource(R.string.editor_wb_temperature_tooltip),
+                default = asShot?.first ?: PARAM_DEFAULTS.rawTemperature,
+            )
+            EnhancedSlider(
+                stringResource(R.string.editor_wb_tint_multiplier), shownTint, RawWhiteBalance.MIN_TINT..RawWhiteBalance.MAX_TINT,
+                { setCustom(shownK, it) },
+                step = 0.01f, decimals = 2,
+                tooltip = stringResource(R.string.editor_wb_tint_multiplier_tooltip),
+                default = asShot?.second ?: PARAM_DEFAULTS.rawTint,
+            )
+            OutlinedButton(
+                onClick = {
+                    s.rawWhiteBalance = WhiteBalance.AS_SHOT
+                    s.rawTemperature = PARAM_DEFAULTS.rawTemperature
+                    s.rawTint = PARAM_DEFAULTS.rawTint
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.editor_wb_reset_as_shot)) }
+        } else {
+            // Gradient bars (instrument catalogue: gradBar): the colour under the thumb is the
+            // shift being applied, so the direction reads without the number.
+            Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_warmth), s.creativeWbTemp, -100f..100f,
+                { s.creativeWbTemp = it }, step = 1f, decimals = 0, default = 0f, gradient = WARMTH_STOPS)
+            InstrumentTooltip(stringResource(R.string.editor_wb_warmth_tooltip))
+            Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_tint), s.creativeWbTint, -100f..100f,
+                { s.creativeWbTint = it }, step = 1f, decimals = 0, default = 0f, gradient = TINT_STOPS)
+            InstrumentTooltip(stringResource(R.string.editor_wb_tint_tooltip))
+        }
 
         Divider()
         // Balance to film stock (virtual 85-filter): the escape hatch for tungsten stocks, which
@@ -187,53 +227,6 @@ internal fun ImportRawSection(s: ParamsState, isRaw: Boolean, onPickNeutral: () 
             stringResource(if (tungsten) R.string.editor_wb_balance_tungsten else R.string.editor_wb_balance_daylight),
         )
 
-        if (isRaw) {
-            Divider()
-            Text(
-                stringResource(R.string.editor_wb_raw_heading),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.semantics { heading() },
-            )
-            val customActive = s.rawWhiteBalance == WhiteBalance.CUSTOM
-            Dropdown(stringResource(R.string.editor_wb_camera), s.rawWhiteBalance, WhiteBalance.entries.toList(),
-                { it.name.lowercase() }, { s.rawWhiteBalance = it })
-            OutlinedButton(
-                onClick = {
-                    s.rawWhiteBalance = WhiteBalance.AS_SHOT
-                    s.rawTemperature = 5500f
-                    s.rawTint = 1f
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.editor_wb_reset_as_shot)) }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (customActive) 1f else 0.45f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (!customActive) {
-                    Text(
-                        stringResource(R.string.editor_wb_custom_only),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                EnhancedSlider(
-                    stringResource(R.string.editor_wb_temperature), s.rawTemperature, 1000f..12000f,
-                    { s.rawTemperature = it },
-                    step = 100f, decimals = 0,
-                    tooltip = stringResource(R.string.editor_wb_temperature_tooltip),
-                    default = PARAM_DEFAULTS.rawTemperature,
-                )
-                EnhancedSlider(
-                    stringResource(R.string.editor_wb_tint_multiplier), s.rawTint, 0f..2f,
-                    { s.rawTint = it },
-                    step = 0.01f, decimals = 2,
-                    tooltip = stringResource(R.string.editor_wb_tint_multiplier_tooltip),
-                    default = PARAM_DEFAULTS.rawTint,
-                )
-            }
-        }
     }
 }
 
@@ -256,7 +249,7 @@ internal fun RawCleanupSection(s: ParamsState) {
             { s.rawHighlightRecovery = it },
             step = 0.05f, decimals = 2,
             tooltip = stringResource(R.string.editor_raw_highlight_recovery_tooltip),
-            default = 0f,
+            default = 1f,
         )
         EnhancedSlider(
             stringResource(R.string.editor_raw_chroma_noise), s.rawChromaNoise, 0f..100f,
@@ -376,6 +369,18 @@ internal fun SimulationSection(
                         default = 0f,
                     )
                 }
+                // Local exposure on the linear photo before the film (LocalTone), like Capture
+                // One's HDR tool: real stops in the dark and bright areas, texture kept.
+                EnhancedSlider(
+                    stringResource(R.string.tool_curve_highlights), s.highlights, -100f..100f,
+                    { s.highlights = it }, step = 1f, decimals = 0,
+                    tooltip = stringResource(R.string.tool_curve_highlights_help), default = 0f,
+                )
+                EnhancedSlider(
+                    stringResource(R.string.tool_curve_shadows), s.shadows, -100f..100f,
+                    { s.shadows = it }, step = 1f, decimals = 0,
+                    tooltip = stringResource(R.string.tool_curve_shadows_help), default = 0f,
+                )
                 if (visibility.showAll || !visibility.isRaw) Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     // With auto-exposure off the EV is the whole exposure, not a compensation.
                     val evLabel = if (s.autoExposure) R.string.editor_sim_camera_ev else R.string.editor_sim_camera_exposure_ev
@@ -387,12 +392,11 @@ internal fun SimulationSection(
                 }
             }
             SimPart.FILM_FORMAT -> {
-                Instrument(InstrumentKind.LENS_GRID, stringResource(R.string.editor_sim_film_format), s.filmFormatMm,
-                    OperationalParamLimits.FILM_FORMAT_MM, { s.filmFormatMm = it }, step = 1f, decimals = 0,
-                    default = PARAM_DEFAULTS.filmFormatMm)
-                // Common gauges by their frame's long edge in mm (35mm keeps the engine's nominal 35).
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                // Gauges only, by their frame's long edge in mm (35mm keeps the engine's nominal
+                // 35): a free slider here caught drags meant to scroll the panel.
+                Text(stringResource(R.string.editor_sim_film_format), style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FILM_FORMAT_PRESETS.forEach { (name, mm) ->

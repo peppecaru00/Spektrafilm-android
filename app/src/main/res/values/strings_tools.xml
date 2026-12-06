@@ -271,6 +271,12 @@
     <!-- Tone curve -->
     <string name="tool_curve_title">Tone Curve</string>
     <string name="tool_curve_contrast">Contrast</string>
+    <string name="tool_curve_highlights">Highlights</string>
+    <string name="tool_curve_highlights_help">Recovers (+) the bright areas of the photo by up to 2 stops of exposure, before the film; − brightens them. Texture inside them keeps its contrast.</string>
+    <string name="tool_curve_shadows">Shadows</string>
+    <string name="tool_curve_shadows_help">Opens up (+) the dark areas of the photo by up to 2 stops of exposure, before the film; − deepens them. Texture inside them keeps its contrast.</string>
+    <string name="tool_curve_show">Show curve</string>
+    <string name="tool_curve_hide">Hide curve</string>
     <string name="tool_curve_contrast_help">Hue-neutral contrast via the master tone curve. Negative softens a too-punchy look; positive adds punch. Composes with a drawn curve.</string>
     <string name="tool_curve_channel_master">Master</string>
     <string name="tool_curve_channel_red">Red</string>

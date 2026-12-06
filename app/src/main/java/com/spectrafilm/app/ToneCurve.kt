@@ -435,6 +435,12 @@ fun ToneCurveSection(s: ParamsState, preview: Bitmap?) {
             default = 0f,
             tooltip = stringResource(R.string.tool_curve_contrast_help),
         )
+        // The point curve is for the few who want it: folded away until asked for.
+        var showCurve by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { showCurve = !showCurve }) {
+            Text(stringResource(if (showCurve) R.string.tool_curve_hide else R.string.tool_curve_show))
+        }
+        if (showCurve) {
         SubTabRow(TONE_CHANNELS.map { stringResource(it) }, channel, { channel = it })
         ToneCurveEditor(points = points, histo = histo, curveColor = curveColor, onChange = setPoints)
         Text(
@@ -463,6 +469,7 @@ fun ToneCurveSection(s: ParamsState, preview: Bitmap?) {
                 s.contrast = 0f
                 s.toneCurveActive = false
             }) { Text(stringResource(R.string.tool_curve_reset_all)) }
+        }
         }
     }
 }

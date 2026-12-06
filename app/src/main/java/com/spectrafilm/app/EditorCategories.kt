@@ -25,6 +25,7 @@ internal enum class Category(val label: String, @StringRes val labelRes: Int) {
     SOURCE("Photo", R.string.editor_category_source),
     // RAW, in processing order (only RAW-stage tools are interleaved here)
     EXPOSURE("Exposure", R.string.editor_category_exposure),
+    RAW_WB("White balance", R.string.editor_category_raw_wb),
     RAW_CLEANUP("RAW cleanup", R.string.editor_category_raw_cleanup),
     SCENE_LATITUDE("Highlights & shadows", R.string.editor_category_scene_latitude),
     TONE_CURVE("Tone Curve", R.string.editor_category_tone_curve),
@@ -34,7 +35,6 @@ internal enum class Category(val label: String, @StringRes val labelRes: Int) {
     // Light
     CONTRAST_MASK("Contrast mask", R.string.editor_category_contrast_mask),
     // Color
-    RAW_WB("White balance", R.string.editor_category_raw_wb),
     SAT_VIB("Saturation", R.string.editor_category_sat_vib),
     SELECTIVE_COLOR("Selective color", R.string.editor_category_selective_color),
     PRINT_COLOR("Print color", R.string.editor_category_print_color),
@@ -104,6 +104,8 @@ internal val ADVANCED_TOOLS: Set<Category> = setOf(
     Category.CONTRAST_MASK, Category.PRINT_COLOR, Category.COUPLERS, Category.PRINT_EXPOSURE,
     Category.PREFLASH, Category.ENLARGER, Category.LENS_BLUR, Category.DATE_STAMP, Category.SCANNER,
     Category.EXPERIMENTAL, Category.MASKS, Category.FRAME, Category.SOURCE,
+    // Range (scene latitude): its job is covered by the Curve tool's highlights and shadows.
+    Category.SCENE_LATITUDE,
 )
 
 /** Which tools the editor offers: [showAll] is the Settings toggle, [isRaw] the open source. */
@@ -111,6 +113,8 @@ internal data class ToolVisibility(val showAll: Boolean = true, val isRaw: Boole
     fun shown(c: Category): Boolean = when {
         // RAW cleanup acts inside the RAW decode, so it is only offered for a RAW.
         c == Category.RAW_CLEANUP -> isRaw
+        // Saturation / vibrance are retired: HSL (selective colour) does the job, per colour.
+        c == Category.SAT_VIB -> false
         showAll -> true
         else -> c !in ADVANCED_TOOLS
     }
@@ -139,11 +143,12 @@ internal val RAIL_PAINT = tween<Color>(durationMillis = 180)
 internal val Category.stage: Stage
     get() = when (this) {
         // RAW: how the photo is developed before the film sees it, exposure included.
-        Category.EXPOSURE, Category.TONE_CURVE, Category.SCENE_LATITUDE, Category.RAW_CLEANUP,
+        // White balance too: for a RAW it is the decode's own, in Kelvin.
+        Category.EXPOSURE, Category.RAW_WB, Category.TONE_CURVE, Category.SCENE_LATITUDE, Category.RAW_CLEANUP,
         Category.OUTPUT, Category.INPUT, Category.DISPLAY -> Stage.RAW
         Category.SIMULATION, Category.PAPER, Category.PRESETS, Category.SOURCE -> Stage.LOOKS
         Category.CONTRAST_MASK -> Stage.LIGHT
-        Category.RAW_WB, Category.SAT_VIB, Category.SELECTIVE_COLOR, Category.PRINT_COLOR,
+        Category.SAT_VIB, Category.SELECTIVE_COLOR, Category.PRINT_COLOR,
         Category.COUPLERS -> Stage.COLOR
         Category.FILM_FORMAT, Category.GRAIN, Category.HALATION,
         Category.CAMERA_DIFFUSION, Category.GLARE -> Stage.FILM
@@ -199,6 +204,7 @@ internal val DATE_STAMP_COLORS = listOf(
 internal val CATEGORY_SECTIONS: Map<Category, List<String>> = mapOf(
     Category.EXPOSURE to listOf(
         "camera.exposureCompensationEv", "camera.autoExposure", "camera.autoExposureMethod", "raw.exposureEv",
+        "grade.highlights", "grade.shadows",
     ),
     Category.TONE_CURVE to listOf("toneCurve", "grade.contrast"),
     Category.SCENE_LATITUDE to listOf("camera.sceneLatitude"),

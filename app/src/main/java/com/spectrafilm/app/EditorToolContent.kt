@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.withContext
 import com.spectrafilm.engine.SpektraEngine
 import kotlinx.coroutines.CoroutineScope
 
@@ -114,6 +116,11 @@ internal fun ColumnScope.EditorToolContent(
     when (tool) {
         Category.INPUT -> InputSection(state, onEditCrop = { toolVm.onAction(EditorToolAction.OpenCrop) })
         Category.RAW_WB -> ImportRawSection(state, isRaw = isRawSource,
+            asShot = produceState<Pair<Float, Float>?>(null, sourceUri, isRawSource) {
+                value = if (isRawSource) sourceUri?.let { u ->
+                    withContext(dispatchers.io) { RawWhiteBalance.asShotFor(ctx, u) }
+                } else null
+            }.value,
             onPickNeutral = { toolVm.onAction(EditorToolAction.PickNeutral) })
         Category.RAW_CLEANUP -> RawCleanupSection(state)
         Category.SIMULATION, Category.PAPER, Category.EXPOSURE, Category.SCENE_LATITUDE,

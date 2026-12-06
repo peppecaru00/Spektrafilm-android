@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.update
 
 internal data class EditorToolUiState(
     val cropOpen: Boolean = false,
+    /** The Frame tab shows its film-border half (the cropped photo in its frame), not crop. */
+    val cropBorder: Boolean = false,
     /** Draw-on-the-preview mask geometry editor for [maskIndex]. */
     val maskGeometryOpen: Boolean = false,
     /** Eyedropper: WB gray point ([sampleWb]) or a colour/luminance mask target. */
@@ -32,6 +34,9 @@ internal data class EditorToolUiState(
     val sampleWb: Boolean = false,
     val maskIndex: Int = 0,
 ) {
+    /** The crop half of the Frame tab renders the whole, uncut frame. */
+    val cropFreeRender: Boolean get() = cropOpen && !cropBorder
+
     /** True while an overlay owns the preview's gestures. */
     val anyOverlayOpen: Boolean get() = cropOpen || maskGeometryOpen || sampleOpen
 
@@ -64,6 +69,7 @@ internal data class EditorToolUiState(
 internal sealed interface EditorToolAction {
     data object OpenCrop : EditorToolAction
     data object CloseCrop : EditorToolAction
+    data class SetCropBorder(val on: Boolean) : EditorToolAction
     data class EditMaskOnPhoto(val index: Int) : EditorToolAction
     data object CloseMaskGeometry : EditorToolAction
 
@@ -106,7 +112,8 @@ internal class EditorToolViewModel : ViewModel() {
     companion object {
         fun reduce(state: EditorToolUiState, action: EditorToolAction): EditorToolUiState = when (action) {
             EditorToolAction.OpenCrop -> state.copy(cropOpen = true)
-            EditorToolAction.CloseCrop -> state.copy(cropOpen = false)
+            EditorToolAction.CloseCrop -> state.copy(cropOpen = false, cropBorder = false)
+            is EditorToolAction.SetCropBorder -> state.copy(cropBorder = action.on)
             is EditorToolAction.EditMaskOnPhoto ->
                 state.copy(maskIndex = action.index, maskGeometryOpen = true)
             EditorToolAction.CloseMaskGeometry -> state.copy(maskGeometryOpen = false)

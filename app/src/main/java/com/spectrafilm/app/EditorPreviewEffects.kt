@@ -98,7 +98,7 @@ internal fun EditorPreviewEffects(
         // crop-free renders are cached apart.
         val params = state.toParams(skipGrainHalation = true)
         return GradeCache.Key(
-            engineParams = if (toolVm.current.cropOpen) params.withoutCrop() else params,
+            engineParams = if (toolVm.current.cropFreeRender) params.withoutCrop() else params,
             decode = GradeCache.DecodeKey(
                 uri = sourceUri?.toString(), kind = sourceKind.name,
                 whiteBalance = state.rawWhiteBalance, temperature = state.rawTemperature,
@@ -108,6 +108,7 @@ internal fun EditorPreviewEffects(
                 hotPixels = state.rawHotPixels, chromaNoise = state.rawChromaNoise,
                 highlightRecovery = state.rawHighlightRecovery, exposureEv = state.rawExposureEv,
                 straightenDegrees = state.straightenDegrees,
+                localShadows = state.shadows, localHighlights = state.highlights,
             ),
         )
     }
@@ -261,7 +262,7 @@ internal fun EditorPreviewEffects(
     LaunchedEffect(snapshot, sourceUri, sourceKind, rotation,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
         state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
-        state.straightenDegrees,
+        state.straightenDegrees, state.shadows, state.highlights,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
         state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) { previewTick++ }

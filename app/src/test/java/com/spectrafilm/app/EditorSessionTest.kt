@@ -1478,6 +1478,22 @@ class EditorSessionTest {
         assertEquals("new-live", disk.get())
     }
 
+    @Test
+    fun aChosenFrameLookEncodes() {
+        // A non-default frame adds an open-ended object to export.options; the checkpoint used
+        // to count it as absent and crash the app on the first save after picking a frame.
+        val base = validDemoDocument()
+        val framed = base.copy(
+            export = base.export.copy(
+                options = base.export.options.copy(
+                    frame = FrameLook(width = 0.1f, caption = CaptionKind.CUSTOM, captionText = "Portra 400", frameNumber = 7),
+                ),
+            ),
+        )
+        val restored = EditorSessionDocumentCodec.decode(EditorSessionDocumentCodec.encode(framed))
+        assertEquals(framed.export.options.frame, restored.export.options.frame)
+    }
+
     private fun validDemoDocument(): EditorSessionDocument {
         val current = EditSnapshot(paramsJson(), 0)
         return EditorSessionDocument(
