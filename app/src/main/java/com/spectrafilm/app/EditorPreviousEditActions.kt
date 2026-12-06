@@ -10,8 +10,6 @@
 package com.spectrafilm.app
 
 import android.content.Context
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -53,18 +51,6 @@ internal class EditorPreviousEditActions(
                 screen.previewTickState.intValue++
             }
             .onFailure { statusState.value = ctx.getString(R.string.editor_status_paste_failed, it.message) }
-    }
-
-    /** Offers the previous edit in a snackbar after a photo with no edit of its own opens. */
-    suspend fun offer() {
-        val edit = lookUp() ?: return
-        val result = screen.snackbarHost.showSnackbar(
-            message = ctx.getString(R.string.editor_snack_apply_previous, previousEditDisplayName(ctx, edit)),
-            actionLabel = ctx.getString(R.string.editor_snack_apply_previous_action),
-            withDismissAction = true,
-            duration = SnackbarDuration.Long,
-        )
-        if (result == SnackbarResult.ActionPerformed) apply(edit)
     }
 }
 

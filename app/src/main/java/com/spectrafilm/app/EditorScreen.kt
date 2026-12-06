@@ -703,7 +703,6 @@ internal fun EditorScreen(
     )
     val previousEdit = previousEditActions.previousEdit
     fun applyPreviousEdit(edit: PreviousEdit) = previousEditActions.apply(edit)
-    suspend fun offerPreviousEdit() = previousEditActions.offer()
     val recipeEditEpoch = remember { RecipeEditEpoch() }
     LaunchedEffect(recipeKey, recipeReady) {
         runRecipeRestore(
@@ -718,7 +717,6 @@ internal fun EditorScreen(
             profilesState = profilesState,
             recipeAccessState = recipeAccessState,
             statusState = statusState,
-            offerPreviousEdit = { offerPreviousEdit() },
             cameraLook = { CameraLookTag.read(ctx, sourceUri) },
         )
     }
