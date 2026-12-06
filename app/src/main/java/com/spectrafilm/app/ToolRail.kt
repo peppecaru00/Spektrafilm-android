@@ -375,6 +375,7 @@ internal fun RailToolContent(s: ParamsState, tool: Category, onOpen: () -> Unit)
         }
         // A RAW balances in Kelvin inside the decode; the full panel knows which the photo is.
         Category.RAW_WB -> RailOpenButton(onOpen)
+        Category.SELECTIVE_COLOR -> SelectiveColorOverview(s, onOpen)
         Category.SAT_VIB -> Pad2D(
             title = stringResource(R.string.editor_sim_sat_vib_pad),
             x = PadAxis(stringResource(R.string.editor_sim_saturation), s.saturation, -100f..100f,

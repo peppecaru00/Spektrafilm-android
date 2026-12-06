@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
@@ -158,18 +159,13 @@ internal fun ImportRawSection(
 ) {
     var expanded by remember { mutableStateOf(true) }
     SectionCard(stringResource(R.string.editor_wb_title), expanded, { expanded = it }) {
-        // The eyedropper + creative warmth/tint work on EVERY source, so they're shown FIRST and
-        // always — the eyedropper is the most prominent control so it's findable. The native RAW
-        // camera WB (Kelvin/tint, re-decodes the file) is appended only for RAW/DNG sources.
-        OutlinedButton(onClick = onPickNeutral, modifier = Modifier.fillMaxWidth()) {
-            ButtonIcon(SpectraIcons.Eyedropper)
-            Text(stringResource(R.string.editor_wb_eyedropper))
+        // The eyedropper is a compact icon beside the first control, so the sliders lead. The
+        // native RAW camera WB (Kelvin/tint, re-decodes the file) is only for RAW/DNG sources.
+        val eyedropper = @Composable {
+            FilledTonalIconButton(onClick = onPickNeutral) {
+                Icon(SpectraIcons.Eyedropper, contentDescription = stringResource(R.string.editor_wb_eyedropper))
+            }
         }
-        Text(
-            stringResource(R.string.editor_wb_eyedropper_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         if (isRaw) {
             // RAW: white balance happens in the decode, in Kelvin, like the desktop. Moving a
             // slider switches to Custom, starting from what the current mode stands for.
@@ -179,8 +175,11 @@ internal fun ImportRawSection(
                 s.rawTemperature = k
                 s.rawTint = tint
             }
-            Dropdown(stringResource(R.string.editor_wb_camera), s.rawWhiteBalance, WhiteBalance.entries.toList(),
-                { it.name.lowercase().replace('_', ' ') }, { s.rawWhiteBalance = it })
+            Row(verticalAlignment = Alignment.Bottom) {
+                Dropdown(stringResource(R.string.editor_wb_camera), s.rawWhiteBalance, WhiteBalance.entries.toList(),
+                    { it.name.lowercase().replace('_', ' ') }, { s.rawWhiteBalance = it }, Modifier.weight(1f))
+                eyedropper()
+            }
             EnhancedSlider(
                 stringResource(R.string.editor_wb_temperature), shownK, RawWhiteBalance.MIN_K..RawWhiteBalance.MAX_K,
                 { setCustom(it, shownTint) },
@@ -212,6 +211,7 @@ internal fun ImportRawSection(
             Instrument(InstrumentKind.GRAD_BAR, stringResource(R.string.editor_wb_tint), s.creativeWbTint, -100f..100f,
                 { s.creativeWbTint = it }, step = 1f, decimals = 0, default = 0f, gradient = TINT_STOPS)
             InstrumentTooltip(stringResource(R.string.editor_wb_tint_tooltip))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { eyedropper() }
         }
 
         Divider()

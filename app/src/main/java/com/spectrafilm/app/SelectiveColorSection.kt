@@ -3,7 +3,16 @@
  */
 package com.spectrafilm.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,5 +95,53 @@ internal fun SelectiveColorSection(s: ParamsState) {
             { s.selectiveColor = s.selectiveColor.withBand(band, l = it) },
             step = 1f, decimals = 0, default = 0f,
         )
+    }
+}
+
+/**
+ * The tool-rail card: all eight bands at a glance, one row each for hue, saturation and
+ * luminance, a bar up or down from the centre line per band. Tap opens the full panel.
+ */
+@Composable
+internal fun SelectiveColorOverview(s: ParamsState, onOpen: () -> Unit) {
+    val sc = s.selectiveColor
+    val rows = listOf(
+        stringResource(R.string.editor_selective_hue) to sc.hue,
+        stringResource(R.string.editor_selective_saturation) to sc.saturation,
+        stringResource(R.string.editor_selective_luminance) to sc.luminance,
+    )
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val desc = stringResource(R.string.editor_category_selective_color)
+    Column(
+        Modifier
+            .width(208.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .semantics { contentDescription = desc }
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        rows.forEach { (label, values) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label.take(1), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(14.dp),
+                )
+                Canvas(Modifier.weight(1f).height(26.dp)) {
+                    val cell = size.width / BAND_SWATCHES.size
+                    val mid = size.height / 2f
+                    drawLine(line, Offset(0f, mid), Offset(size.width, mid), strokeWidth = 1f)
+                    BAND_SWATCHES.forEachIndexed { i, (color, _) ->
+                        val cx = cell * (i + 0.5f)
+                        val v = (values[i] / 100f).coerceIn(-1f, 1f)
+                        if (v != 0f) {
+                            val top = if (v > 0f) mid - v * mid else mid
+                            drawRect(color, Offset(cx - cell * 0.3f, top), Size(cell * 0.6f, kotlin.math.abs(v) * mid))
+                        }
+                        drawCircle(color, radius = 2.5.dp.toPx(), center = Offset(cx, mid))
+                    }
+                }
+            }
+        }
     }
 }

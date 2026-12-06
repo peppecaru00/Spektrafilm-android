@@ -12,7 +12,8 @@ package com.spectrafilm.app
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,6 +78,7 @@ fun PixelSampleOverlay(
     var point by remember { mutableStateOf<Offset?>(null) }     // normalized 0..1 sample location
     var sampled by remember { mutableStateOf<Triple<Float, Float, Float>?>(null) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    var dragging by remember { mutableStateOf(false) }
     fun sampleAt(nx: Float, ny: Float) {
         point = Offset(nx, ny)
         val (px, py) = PixelSample.pixel(nx, ny, bitmap.width, bitmap.height)
@@ -144,10 +149,22 @@ fun PixelSampleOverlay(
                         .fillMaxWidth()
                         .onSizeChanged { canvasSize = it }
                         .pointerInput(canvasSize) {
-                            detectTapGestures { pos ->
-                                val w = canvasSize.width.toFloat().coerceAtLeast(1f)
-                                val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-                                sampleAt((pos.x / w).coerceIn(0f, 1f), (pos.y / h).coerceIn(0f, 1f))
+                            val w = canvasSize.width.toFloat().coerceAtLeast(1f)
+                            val h = canvasSize.height.toFloat().coerceAtLeast(1f)
+                            fun at(pos: Offset) = sampleAt((pos.x / w).coerceIn(0f, 1f), (pos.y / h).coerceIn(0f, 1f))
+                            // Sample on touch-down and on every move, so the point follows the finger.
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                dragging = true
+                                at(down.position)
+                                while (true) {
+                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    change.consume()
+                                    at(change.position)
+                                }
+                                dragging = false
                             }
                         }
                         // Tap-only canvas: expose a screen-reader path (sample the centre) alongside.
@@ -170,6 +187,38 @@ fun PixelSampleOverlay(
                             drawCircle(SpektraBrand.scrim, radius = 18f, center = c, style = Stroke(width = 1f))
                             drawLine(SpektraBrand.onCanvas, Offset(c.x - 26f, c.y), Offset(c.x + 26f, c.y), strokeWidth = 1.5f)
                             drawLine(SpektraBrand.onCanvas, Offset(c.x, c.y - 26f), Offset(c.x, c.y + 26f), strokeWidth = 1.5f)
+                            if (dragging) {
+                                // Loupe: the area under the finger magnified, above it (below near the top edge).
+                                val r = 64.dp.toPx()
+                                val zoom = 4f
+                                val lc = Offset(c.x, if (c.y - r * 2.2f > 0f) c.y - r * 1.6f else c.y + r * 1.6f)
+                                val scale = bitmap.width / size.width
+                                val srcHalf = r / zoom * scale
+                                val sx = p.x * bitmap.width
+                                val sy = p.y * bitmap.height
+                                val circle = Path().apply { addOval(androidx.compose.ui.geometry.Rect(lc, r)) }
+                                clipPath(circle) {
+                                    drawCircle(SpektraBrand.scrim, radius = r, center = lc)
+                                    // drawImage needs the source inside the bitmap: crop at the edges
+                                    // and shift the destination to match, so the centre stays true.
+                                    val l = (sx - srcHalf).coerceAtLeast(0f)
+                                    val t = (sy - srcHalf).coerceAtLeast(0f)
+                                    val rr = (sx + srcHalf).coerceAtMost(bitmap.width.toFloat())
+                                    val bb = (sy + srcHalf).coerceAtMost(bitmap.height.toFloat())
+                                    val k = r / srcHalf
+                                    if (rr - l >= 1f && bb - t >= 1f) drawImage(
+                                        image = image,
+                                        srcOffset = IntOffset(l.toInt(), t.toInt()),
+                                        srcSize = IntSize((rr - l).toInt(), (bb - t).toInt()),
+                                        dstOffset = IntOffset((lc.x + (l - sx) * k).roundToInt(), (lc.y + (t - sy) * k).roundToInt()),
+                                        dstSize = IntSize(((rr - l).toInt() * k).roundToInt(), ((bb - t).toInt() * k).roundToInt()),
+                                        filterQuality = FilterQuality.None,
+                                    )
+                                }
+                                drawCircle(SpektraBrand.onCanvas, radius = r, center = lc, style = Stroke(width = 3f))
+                                drawLine(SpektraBrand.onCanvas, Offset(lc.x - 12f, lc.y), Offset(lc.x + 12f, lc.y), strokeWidth = 1.5f)
+                                drawLine(SpektraBrand.onCanvas, Offset(lc.x, lc.y - 12f), Offset(lc.x, lc.y + 12f), strokeWidth = 1.5f)
+                            }
                         }
                     }
                 }
