@@ -104,7 +104,10 @@ internal fun editorStockPreviewHost(
                     }
                 },
                 paramsFor = { id ->
-                    if (forFilm) {
+                    if (forFilm && id == BuiltInPresets.NO_LOOK_ID) {
+                        variants.getValue(SilverPrint.isSilverFilm(currentFilm) to currentPrint)
+                            .copy(filmProfile = currentFilm, printProfile = currentPrint, digital = true)
+                    } else if (forFilm) {
                         val print = pairedPrint(id)
                         variants.getValue(SilverPrint.isSilverFilm(id) to print)
                             .copy(filmProfile = id, printProfile = print)

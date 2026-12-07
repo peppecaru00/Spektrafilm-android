@@ -23,6 +23,16 @@ internal object CameraLookTag {
     fun parse(description: String?): String? =
         description?.trim()?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.takeIf { it.isNotBlank() }
 
+    /** Whether [uri] is a RAW from the Spektrafilm camera (every one is marked, look or not). */
+    suspend fun isCameraShot(ctx: Context, uri: Uri?): Boolean = withContext(Dispatchers.IO) {
+        if (uri == null) return@withContext false
+        runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)?.trim()?.startsWith("Spektrafilm") == true
+            } ?: false
+        }.getOrDefault(false)
+    }
+
     /** The built-in look [uri] was shot with in the Spektrafilm camera, if any. */
     suspend fun read(ctx: Context, uri: Uri?): BuiltInPreset? = withContext(Dispatchers.IO) {
         if (uri == null) return@withContext null

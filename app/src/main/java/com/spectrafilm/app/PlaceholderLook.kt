@@ -66,7 +66,7 @@ internal object PlaceholderLook {
         // stand-in carries the same creative white balance and film-stock balance.
         val creativeTemp = state.creativeWbTemp
         val creativeTint = state.creativeWbTint
-        val balanceToFilmStock = state.balanceToFilmStock
+        val balanceToFilmStock = state.balanceToFilmStock && !state.noFilm
         val filmProfile = state.filmProfile
         return withContext(default + NonCancellable) {
             runCatching {
@@ -83,7 +83,7 @@ internal object PlaceholderLook {
                     applyPreEngineColour(
                         ctx, linear, creativeTemp, creativeTint, balanceToFilmStock, filmProfile,
                     )
-                    engine.simulatePreview(linear, params, RenderKind.PREVIEW).use { res ->
+                    engine.simulatePreviewLook(linear, params, RenderKind.PREVIEW).use { res ->
                         val out = runCatching {
                             simResultToBitmapGraded(res, cctf, saturation, vibrance, gamutCompress)
                         }.getOrElse {

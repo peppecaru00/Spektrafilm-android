@@ -11,6 +11,8 @@
  */
 package com.spectrafilm.app
 
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
@@ -19,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -43,9 +46,16 @@ fun CameraViewfinder(
     bufferSize: Size,
     onTexture: (SurfaceTexture) -> Unit,
     modifier: Modifier = Modifier,
+    /** Each change asks for the next drawn frame, as seen (look included), in [onSnapshot]. */
+    snapshotTick: Int = 0,
+    onSnapshot: (Bitmap) -> Unit = {},
 ) {
     val cb = rememberUpdatedState(onTexture)
+    val snap = rememberUpdatedState(onSnapshot)
     val renderer = remember { ViewfinderRenderer { st -> cb.value(st) } }
+    LaunchedEffect(snapshotTick) {
+        if (snapshotTick != 0) { renderer.onSnapshot = { snap.value(it) }; renderer.requestRender() }
+    }
     renderer.rotation = rotation
     renderer.bufferSize = bufferSize
     renderer.setLut(lut)
@@ -68,6 +78,8 @@ private class ViewfinderRenderer(private val onTexture: (SurfaceTexture) -> Unit
     @Volatile var gain = 1f
     @Volatile var bufferSize = Size(1440, 1080)
     @Volatile var requestRender: () -> Unit = {}
+    /** Set to read back the next frame; called on the main thread. */
+    @Volatile var onSnapshot: ((Bitmap) -> Unit)? = null
     @Volatile private var pendingLut: CubeLut? = null
     @Volatile private var lutChanged = false
     private var lutOn = false
@@ -139,6 +151,18 @@ private class ViewfinderRenderer(private val onTexture: (SurfaceTexture) -> Unit
         val sy = if (frameAspect > viewAspect) viewAspect / frameAspect else 1f
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uScale"), sx, sy)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        onSnapshot?.let { cb ->
+            onSnapshot = null
+            val fw = (sx * viewW).toInt().coerceAtLeast(1)
+            val fh = (sy * viewH).toInt().coerceAtLeast(1)
+            val buf = ByteBuffer.allocateDirect(fw * fh * 4).order(ByteOrder.nativeOrder())
+            GLES30.glReadPixels((viewW - fw) / 2, (viewH - fh) / 2, fw, fh, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+            val raw = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(buf) }
+            // GL rows run bottom-up.
+            val upright = Bitmap.createBitmap(raw, 0, 0, fw, fh, Matrix().apply { preScale(1f, -1f) }, false)
+            raw.recycle()
+            main.post { cb(upright) }
+        }
     }
 
     private fun uploadLut(lut: CubeLut) {

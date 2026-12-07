@@ -677,6 +677,8 @@ internal fun AppRoot(
                             growIntoEditor = true
                             popToEditor()
                         },
+                        // Over the camera, so Back returns to it.
+                        onOpenGallery = { push(LibraryRoute) },
                     )
                 }
                 entry<FilmCurvesRoute> { route ->

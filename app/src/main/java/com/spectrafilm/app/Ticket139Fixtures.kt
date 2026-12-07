@@ -87,6 +87,7 @@ internal object Ticket139Fixtures {
     internal fun richParams(exposure: Float): ParamsState = ParamsState().apply {
         filmProfile = "kodak_ektar_100"
         printProfile = "kodak_supra_endura"
+        noFilm = true
 
         // Native preview ingress is linear ProPhoto-only. Exercise the rest of the persisted
         // input family with non-default sentinels without making the real Activity fixture
@@ -118,6 +119,7 @@ internal object Ticket139Fixtures {
         contrast = 8f
         highlights = 5f
         shadows = -3f
+        hdr = 7f
         saturation = 6f
         vibrance = 4f
         gamutCompress = 3f

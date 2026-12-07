@@ -333,7 +333,7 @@ private suspend fun renderFrame(
         rotation = SourceRotation.fromDegrees(source.rotationDegrees),
         creativeTemp = state.creativeWbTemp,
         creativeTint = state.creativeWbTint,
-        balanceToFilmStock = state.balanceToFilmStock,
+        balanceToFilmStock = state.balanceToFilmStock && !state.noFilm,
         filmProfile = state.filmProfile,
         rawHotPixels = state.rawHotPixels,
         rawChromaNoise = state.rawChromaNoise,
@@ -342,6 +342,7 @@ private suspend fun renderFrame(
         straightenDegrees = state.straightenDegrees,
         localShadows = state.shadows,
         localHighlights = state.highlights,
+        localHdr = state.hdr,
     )
     val image = decodeSourceRequest(request, EXPORT_MAX_EDGE_PX, io).image
     var adjustments = state.localAdjustments
@@ -354,7 +355,7 @@ private suspend fun renderFrame(
                 late.close()
             },
         ) { cancellation ->
-            engine.simulate(image, params, RenderKind.EXPORT, cancellation)
+            engine.simulateLook(image, params, RenderKind.EXPORT, cancellation)
         }
     } finally {
         image.close()

@@ -204,7 +204,7 @@ internal val DATE_STAMP_COLORS = listOf(
 internal val CATEGORY_SECTIONS: Map<Category, List<String>> = mapOf(
     Category.EXPOSURE to listOf(
         "camera.exposureCompensationEv", "camera.autoExposure", "camera.autoExposureMethod", "raw.exposureEv",
-        "grade.highlights", "grade.shadows",
+        "grade.highlights", "grade.shadows", "grade.hdr",
     ),
     Category.TONE_CURVE to listOf("toneCurve", "grade.contrast"),
     Category.SCENE_LATITUDE to listOf("camera.sceneLatitude"),

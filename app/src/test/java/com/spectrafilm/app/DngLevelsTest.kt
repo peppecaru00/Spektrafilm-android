@@ -41,6 +41,28 @@ class DngLevelsTest {
     }
 
     @Test
+    fun readsNoiseModelAfterAMerge() {
+        val b = tiff()
+        assertTrue(DngLevels.scale(b, 64, 8.0, baselineEv = 1.5))
+        val n = DngLevels.noise(b)!!
+        assertEquals(8e-6, n.s, 1e-12)
+        assertEquals(1.5e-8, n.o, 1e-15)
+        assertEquals(1.5, n.baselineEv, 1e-9)
+    }
+
+    @Test
+    fun jpegChromaNoiseFollowsTheNoise() {
+        val base = jpegChromaNoise(DngNoise(1e-4, 1e-7, 0.0))   // ISO ~50
+        val high = jpegChromaNoise(DngNoise(6.4e-3, 4e-5, 0.0))  // ISO ~3200
+        val merged = jpegChromaNoise(DngNoise(6.4e-3 / 8, 4e-5 / 8, 0.0))  // 8 frames merged
+        assertTrue("base $base", base in 10f..35f)
+        assertTrue("merged $merged < high $high", merged < high && base < merged)
+        assertEquals(80f, jpegChromaNoise(DngNoise(1.0, 1.0, 0.0)), 0f)
+        // Highlight protection darkened the shot: its shadows are pushed, more noise to clean.
+        assertTrue(jpegChromaNoise(DngNoise(1e-4, 1e-7, 2.0)) > base)
+    }
+
+    @Test
     fun raisesBaselineExposure() {
         val b = tiff()
         assertTrue(DngLevels.scale(b, 64, 8.0, baselineEv = 5.0 / 3))

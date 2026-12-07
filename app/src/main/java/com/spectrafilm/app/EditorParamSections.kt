@@ -322,7 +322,7 @@ internal fun SimulationSection(
                 if (filmPreviewHost != null) {
                     FilmStockStrip(
                         modifier = Modifier.helpSpot(LocalQuickHelp.current, HelpSpot.FILMS),
-                        selectedId = s.filmProfile,
+                        selectedId = if (s.noFilm) BuiltInPresets.NO_LOOK_ID else s.filmProfile,
                         groups = filmGroups,
                         previewHost = filmPreviewHost,
                         sourceKey = filmStripSourceKey,
@@ -336,7 +336,7 @@ internal fun SimulationSection(
                 // without horizontal scrolling).
                 StockPickerField(
                     label = stringResource(R.string.editor_sim_film_profile),
-                    selectedId = s.filmProfile,
+                    selectedId = if (s.noFilm) BuiltInPresets.NO_LOOK_ID else s.filmProfile,
                     groups = filmGroups,
                     onSelect = onFilmProfileChange,
                     previewHost = filmPreviewHost,
@@ -385,6 +385,11 @@ internal fun SimulationSection(
                     stringResource(R.string.tool_curve_shadows), s.shadows, -100f..100f,
                     { s.shadows = it }, step = 1f, decimals = 0,
                     tooltip = stringResource(R.string.tool_curve_shadows_help), default = 0f,
+                )
+                EnhancedSlider(
+                    stringResource(R.string.tool_hdr), s.hdr, 0f..100f,
+                    { s.hdr = it }, step = 1f, decimals = 0,
+                    tooltip = stringResource(R.string.tool_hdr_help), default = CAMERA_HDR,
                 )
                 if (visibility.showAll || !visibility.isRaw) Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     // With auto-exposure off the EV is the whole exposure, not a compensation.

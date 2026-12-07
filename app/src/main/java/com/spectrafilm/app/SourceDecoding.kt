@@ -51,6 +51,8 @@ internal data class SourceDecodeRequest(
     /** RAW-tab Highlights / Shadows (LocalTone), -100..100; baked into the linear decode. */
     val localShadows: Float = 0f,
     val localHighlights: Float = 0f,
+    /** HDR range compression 0..100 (LocalTone), baked into the linear decode like the two above. */
+    val localHdr: Float = 0f,
 )
 
 internal data class SourceDecodeResult(
@@ -113,7 +115,8 @@ internal fun decodeIdentityOf(request: SourceDecodeRequest): String = with(reque
         // Likewise appended only when non-zero, so unstraightened identities are unchanged.
         (if (straightenDegrees != 0f) ";str=${straightenDegrees.toRawBits()}" else "") +
         (if (localShadows != 0f) ";lsh=${localShadows.toRawBits()}" else "") +
-        (if (localHighlights != 0f) ";lhi=${localHighlights.toRawBits()}" else "")
+        (if (localHighlights != 0f) ";lhi=${localHighlights.toRawBits()}" else "") +
+        (if (localHdr != 0f) ";hdr=${localHdr.toRawBits()}" else "")
 }
 
 /**
@@ -312,7 +315,7 @@ internal suspend fun decodeSourceRequest(
             }
             LocalTone.applyInPlace(
                 data, rotated.width, rotated.height,
-                request.localShadows, request.localHighlights, isCancelled,
+                request.localShadows, request.localHighlights, isCancelled, request.localHdr,
             )
         }
         if (isCancelled()) throw CancellationException("source decode cancelled")

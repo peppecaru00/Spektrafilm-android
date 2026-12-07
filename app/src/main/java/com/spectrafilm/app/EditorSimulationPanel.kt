@@ -56,7 +56,13 @@ internal fun EditorSimulationPanel(
         } else {
             stockPreviewHost(printPreviewVm, false)
         },
-        filmGroups = filmGroups,
+        filmGroups = remember(filmGroups) {
+            listOf(DropdownGroup(ctx.getString(R.string.editor_no_look_group), listOf(DropdownOption(
+                id = BuiltInPresets.NO_LOOK_ID,
+                label = ctx.getString(R.string.editor_no_look),
+                summary = ctx.getString(R.string.editor_no_look_summary),
+            )))) + filmGroups
+        },
         printGroups = shownPrintGroups,
         filmStripSourceKey = sourceKey,
         filmStripPaused = previewBusy,
@@ -74,10 +80,13 @@ internal fun EditorSimulationPanel(
                 StockCatalog.displayName(ctx, state.printProfile),
             )
         },
-        onFilmProfileChange = { id ->
+        onFilmProfileChange = change@{ id ->
+            // "No look": the film stays chosen underneath, the render skips it ([DigitalDevelop]).
+            if (id == BuiltInPresets.NO_LOOK_ID) { state.noFilm = true; return@change }
             val oldFilm = state.filmProfile
             val changed = id != oldFilm
             state.filmProfile = id
+            state.noFilm = false
             if (changed) {
                 val oldPrint = state.printProfile
                 val newPrint = SilverPrint.printAfterFilmChange(
@@ -89,32 +98,12 @@ internal fun EditorSimulationPanel(
                     remembered = state.lastColourPrint,
                 )
                 if (newPrint != oldPrint) state.printProfile = newPrint
-                val name = StockCatalog.displayName(ctx, id)
+                // The stock's own character comes with it, no questions: its recipe (paper, grain,
+                // halation, couplers, contrast, filters, slide mode), else the defaults; Undo takes it back.
+                // A reversal (slide) film is viewed as a positive, a negative printed; a recipe may say otherwise.
+                state.scanFilm = StockCatalog.isReversalFilm(ctx, id)
                 val recipe = BuiltInPresets.recipeFor(ctx, id)
-                if (recipe != null) {
-                    // A stock with its own recipe brings it (paper, grain, halation, contrast,
-                    // filters); "Keep my settings" puts the previous ones back on the new emulsion.
-                    val before = runCatching { Presets.toJsonString(state) }.getOrNull()
-                    BuiltInPresets.applyRecipe(recipe, state)
-                    offerSnackbarSuggestion(scope, snackbarHost,
-                        ctx.getString(R.string.editor_snack_recipe_applied, name),
-                        ctx.getString(R.string.editor_snack_keep_mine)) {
-                        before?.let { json -> runCatching { Presets.decode(org.json.JSONObject(json), state) } }
-                    }
-                } else if (SilverPrint.isSilverFilm(id) && newPrint != oldPrint) {
-                    offerSnackbarSuggestion(scope, snackbarHost,
-                        ctx.getString(R.string.editor_snack_silver_paper, StockCatalog.displayName(ctx, newPrint)),
-                        ctx.getString(R.string.editor_snack_reset_character)) { state.resetStockCharacter() }
-                } else if (StockCatalog.isReversalFilm(ctx, id) && !state.scanFilm) {
-                    // A reversal (slide) film is most naturally viewed as a positive.
-                    offerSnackbarSuggestion(scope, snackbarHost,
-                        ctx.getString(R.string.editor_snack_slide_film, name),
-                        ctx.getString(R.string.editor_snack_slide_mode)) { state.scanFilm = true }
-                } else {
-                    offerSnackbarSuggestion(scope, snackbarHost,
-                        ctx.getString(R.string.editor_snack_switched_to, name),
-                        ctx.getString(R.string.editor_snack_reset_character)) { state.resetStockCharacter() }
-                }
+                if (recipe != null) BuiltInPresets.applyRecipe(recipe, state) else state.resetStockCharacter()
             }
         },
         onPrintProfileChange = { id ->
@@ -123,9 +112,13 @@ internal fun EditorSimulationPanel(
             if (changed) {
                 // A paper the user picks is theirs: nothing to restore on the way back.
                 state.lastColourPrint = null
-                offerSnackbarSuggestion(scope, snackbarHost,
-                    ctx.getString(R.string.editor_snack_switched_to, StockCatalog.displayName(ctx, id)),
-                    ctx.getString(R.string.editor_snack_reset_character)) { state.resetStockCharacter() }
+                // As for a film, no questions: the stock's character is set again (its film's recipe,
+                // else the defaults) on the chosen paper, in the same slide mode; Undo takes it back.
+                val scan = state.scanFilm
+                BuiltInPresets.recipeFor(ctx, state.filmProfile)
+                    ?.let { BuiltInPresets.applyRecipe(it, state) } ?: state.resetStockCharacter()
+                state.printProfile = id
+                state.scanFilm = scan
             }
         },
     )

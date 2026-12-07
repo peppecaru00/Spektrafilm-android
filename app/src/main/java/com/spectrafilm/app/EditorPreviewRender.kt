@@ -126,7 +126,7 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
                     },
                 ) { cancellation ->
                     val draftStartNs = System.nanoTime()
-                    e.simulatePreview(
+                    e.simulatePreviewLook(
                         lease.image,
                         state.toParams(previewMaxSizeOverride = draftEdge, skipGrainHalation = true),
                         cancellation = cancellation,
@@ -291,7 +291,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                                         late.close()
                                     },
                                 ) { cancellation ->
-                                    e.simulatePreview(
+                                    e.simulatePreviewLook(
                                         lease.image,
                                         cacheKey.engineParams,
                                         cancellation = cancellation,
@@ -462,7 +462,7 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
                         late.reportOutcome(AppRenderOutcome.SUPERSEDED)
                     },
                 ) { cancellation ->
-                    e.bakeCubeLut(
+                    e.bakeLookLut(
                         gpuParams,
                         33,
                         SpektraEngine.SHAPER_SRGB,

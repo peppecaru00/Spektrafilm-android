@@ -718,6 +718,7 @@ internal fun EditorScreen(
             recipeAccessState = recipeAccessState,
             statusState = statusState,
             cameraLook = { CameraLookTag.read(ctx, sourceUri) },
+            cameraShot = { CameraLookTag.isCameraShot(ctx, sourceUri) },
         )
     }
 
@@ -1341,8 +1342,10 @@ internal fun EditorScreen(
                 onToggleHistogram = { viewerVm.onAction(EditorViewerAction.ToggleHistogram) },
                 onToggleClipWarnings = { viewerVm.onAction(EditorViewerAction.ToggleClipWarnings) },
                 onOpenLoupe = { openMagnifier(0.5f, 0.5f) },
-                title = StockCatalog.displayName(ctx, state.filmProfile),
-                subtitle = if (state.scanFilm) {
+                title = if (state.noFilm) stringResource(R.string.editor_no_look) else StockCatalog.displayName(ctx, state.filmProfile),
+                subtitle = if (state.noFilm) {
+                    stringResource(R.string.editor_no_look_group)
+                } else if (state.scanFilm) {
                     stringResource(R.string.editor_preset_scan_positive)
                 } else {
                     StockCatalog.displayName(ctx, state.printProfile)

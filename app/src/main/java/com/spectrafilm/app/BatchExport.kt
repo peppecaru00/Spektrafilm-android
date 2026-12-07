@@ -254,12 +254,43 @@ internal suspend fun runBatchExport(
     }
 }
 
+/** The decode of [source] with [state]'s RAW and local-tone settings, as an export renders it. */
+internal fun batchDecodeRequest(
+    app: Context,
+    source: BatchExportSource,
+    state: ParamsState,
+    rotation: SourceRotation,
+): SourceDecodeRequest = SourceDecodeRequest(
+        context = app,
+        uri = source.uri,
+        kind = source.kind,
+        authorizationRequired = false,
+        rawWhiteBalance = state.rawWhiteBalance,
+        rawTemperature = state.rawTemperature,
+        rawTint = state.rawTint,
+        // EXIF orientation is applied by the decode itself; a manual turn comes only with the
+        // photo's own edit (a shared look's turn belongs to the photo it was set on).
+        rotation = rotation,
+        creativeTemp = state.creativeWbTemp,
+        creativeTint = state.creativeWbTint,
+        balanceToFilmStock = state.balanceToFilmStock && !state.noFilm,
+        filmProfile = state.filmProfile,
+        rawHotPixels = state.rawHotPixels,
+        rawChromaNoise = state.rawChromaNoise,
+        rawHighlightRecovery = state.rawHighlightRecovery,
+        rawExposureEv = state.rawExposureEv,
+        straightenDegrees = state.straightenDegrees,
+        localShadows = state.shadows,
+        localHighlights = state.highlights,
+        localHdr = state.hdr,
+    )
+
 /**
  * Render and publish one photo. Mirrors the editor's export block (EditorScreen) step for
  * step — decode, simulate, grade, size, sharpen, border, gain map, encode — minus its cache
  * and preview hand-off, so a batch photo is the same file the editor would have written.
  */
-private suspend fun exportBatchPhoto(
+internal suspend fun exportBatchPhoto(
     context: Context,
     engine: SpektraEngine,
     source: BatchExportSource,
@@ -304,29 +335,7 @@ private suspend fun exportBatchPhoto(
         index,
         total,
     )
-    val request = SourceDecodeRequest(
-        context = app,
-        uri = source.uri,
-        kind = source.kind,
-        authorizationRequired = false,
-        rawWhiteBalance = state.rawWhiteBalance,
-        rawTemperature = state.rawTemperature,
-        rawTint = state.rawTint,
-        // EXIF orientation is applied by the decode itself; a manual turn comes only with the
-        // photo's own edit (a shared look's turn belongs to the photo it was set on).
-        rotation = edit.rotation,
-        creativeTemp = state.creativeWbTemp,
-        creativeTint = state.creativeWbTint,
-        balanceToFilmStock = state.balanceToFilmStock,
-        filmProfile = state.filmProfile,
-        rawHotPixels = state.rawHotPixels,
-        rawChromaNoise = state.rawChromaNoise,
-        rawHighlightRecovery = state.rawHighlightRecovery,
-        rawExposureEv = state.rawExposureEv,
-        straightenDegrees = state.straightenDegrees,
-        localShadows = state.shadows,
-        localHighlights = state.highlights,
-    )
+    val request = batchDecodeRequest(app, source, state, edit.rotation)
     val srcExif = withContext(io) { readSourceExif(app, source.uri, keepGps = keepGps) }
     val frameCaption = FrameCaptions.text(border.look, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))
     val image = decodeSourceRequest(request, EXPORT_MAX_EDGE_PX, io).image
@@ -343,7 +352,7 @@ private suspend fun exportBatchPhoto(
                 late.close()
             },
         ) { cancellation ->
-            engine.simulate(image, params, RenderKind.EXPORT, cancellation)
+            engine.simulateLook(image, params, RenderKind.EXPORT, cancellation)
         }.also { rendered ->
             sceneTap = runCatching {
                 captureSceneTapForGainmap(context, image, params, rendered.width, rendered.height, descriptor)

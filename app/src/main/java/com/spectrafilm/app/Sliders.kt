@@ -196,9 +196,52 @@ fun EnhancedSlider(
         val clamped = value.coerceIn(range.start, range.endInclusive)
         val sliderState = remember(range, steps) { SliderState(clamped, steps, range) }
         if (sliderState.value != clamped) sliderState.value = clamped
+        // Lightroom: a tap on the track beside the thumb nudges one step toward the tap instead
+        // of jumping there; a press that turns into a drag still drags.
+        val trackTap = remember { mutableStateOf(false) }
+        val latestValue = rememberUpdatedState(value)
+        val latestChange = rememberUpdatedState(onValueChange)
+        val latestFinished = rememberUpdatedState(onValueChangeFinished)
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+        val stepTap = Modifier.pointerInput(range, step, rtl) {
+            val slop = viewConfiguration.touchSlop
+            val thumbHalf = 24.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                fun along(x: Float) = if (rtl) size.width - x else x
+                val thumbX = sliderFraction(latestValue.value, range) * size.width
+                val offset = along(down.position.x) - thumbX
+                trackTap.value = false
+                if (kotlin.math.abs(offset) <= thumbHalf) return@awaitEachGesture
+                trackTap.value = true
+                var tapped = false
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            val nudge = if (step > 0f) step else (range.endInclusive - range.start) / 100f
+                            val next = snap(latestValue.value + if (offset > 0f) nudge else -nudge, range, step)
+                            latestChange.value(next)
+                            interaction.onChange(SliderReadout(label, format?.invoke(next) ?: formatValue(next, decimals), readoutEdit(next)))
+                            latestFinished.value?.invoke()
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            tapped = true
+                            break
+                        }
+                        if ((change.position - down.position).getDistance() > slop) break  // a drag: the slider's
+                    }
+                } finally {
+                    // After a tap the slider still reports its jump to the tap point on release;
+                    // the flag holds until its onValueChangeFinished so that jump is dropped.
+                    if (!tapped) trackTap.value = false
+                }
+            }
+        }
         Slider(
             state = sliderState,
             onValueChange = {
+                if (trackTap.value) return@Slider  // a track press: wait to see if it is a tap
+
                 // Report the SNAPPED value, not the raw track position: the readout has to say
                 // what the engine will actually receive. Near the neutral default the value
                 // sticks to it (a detent), so "back to zero" is a feel, not a hunt.
@@ -213,8 +256,12 @@ fun EnhancedSlider(
                 interaction.onChange(SliderReadout(label, format?.invoke(snapped) ?: formatValue(snapped, decimals), readoutEdit(snapped)))
             },
             onValueChangeFinished = {
-                onValueChangeFinished?.invoke()
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                val wasTap = trackTap.value
+                trackTap.value = false
+                if (!wasTap) {  // a tap already committed and ticked its step
+                    onValueChangeFinished?.invoke()
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
                 interaction.onFinished()
             },
             // M3 Expressive track: the fill grows from the parameter's neutral point, so a
@@ -241,7 +288,8 @@ fun EnhancedSlider(
                     stateDescription = formatted
                 }
                 .heightIn(min = 48.dp)
-                .sliderEndsGestureExclusion(endExclusionPx),
+                .sliderEndsGestureExclusion(endExclusionPx)
+                .then(stepTap),
         )
         if (tooltip != null) InfoText(tooltip, infoOpen)
         if (editing) {

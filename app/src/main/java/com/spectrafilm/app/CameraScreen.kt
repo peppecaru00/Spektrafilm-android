@@ -4,7 +4,7 @@
  *
  * Viewfinder (optionally through a film look), lens switcher, histogram, full manual
  * exposure and focus, and a shutter that saves an unprocessed DNG to DCIM/Spektrafilm.
- * The camera stays open after a shot; the thumbnail opens the last one in the editor.
+ * The camera stays open after a shot; the thumbnail opens the Spektrafilm gallery.
  */
 package com.spectrafilm.app
 
@@ -17,6 +17,8 @@ import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -56,9 +58,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,8 +69,8 @@ import androidx.compose.ui.geometry.Size as GSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
@@ -81,13 +83,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.spectrafilm.engine.AppRenderOutcome
 import com.spectrafilm.engine.SpektraEngine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class CamControl { ISO, SHUTTER, FOCUS, EV, WB, TINT }
 
@@ -99,7 +101,7 @@ internal fun formatShutter(ns: Long): String {
 }
 
 @Composable
-fun CameraScreen(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit) {
+fun CameraScreen(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit, onOpenGallery: () -> Unit) {
     val ctx = LocalContext.current
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -108,7 +110,7 @@ fun CameraScreen(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit) {
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         if (granted) {
-            CameraContent(onBack, onOpenShot)
+            CameraContent(onBack, onOpenShot, onOpenGallery)
         } else {
             Column(
                 Modifier.align(Alignment.Center).padding(32.dp),
@@ -133,7 +135,7 @@ private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit) {
+private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> Unit, onOpenGallery: () -> Unit) {
     val ctx = LocalContext.current
     val controller = remember { CameraRawController(ctx.applicationContext) }
     val lenses = remember { controller.rawLenses() }
@@ -159,8 +161,11 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
     val hiResMode by controller.hiResMode.collectAsState()
     var hiRes by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hiRes) { controller.hiRes = hiRes }
+    var jpeg by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(jpeg) { controller.jpeg = jpeg }
 
     // Open (or switch) the camera once the GL surface has handed over its texture.
+    LaunchedEffect(Unit) { controller.loadLatestShot() }
     LaunchedEffect(lensId, texture) {
         val t = texture ?: return@LaunchedEffect
         lensId?.let { controller.open(it, t) }
@@ -232,7 +237,16 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
         if (rotation % 180 == 90) s.height.toFloat() / s.width else s.width.toFloat() / s.height
     }
     var sliderOpen by rememberSaveable { mutableStateOf(false) }
-    var showHistogram by rememberSaveable { mutableStateOf(true) }
+    var showHistogram by rememberSaveable { mutableStateOf(false) }
+    val developing by controller.developing.collectAsState()
+    // Instant preview: the viewfinder frame grabbed at the shutter, shown until the shot that
+    // replaces [previewBase] as the last shot (its DNG, or its developed JPEG) has loaded.
+    var snapTick by remember { mutableIntStateOf(0) }
+    var snapShot by remember { mutableIntStateOf(0) }
+    var shotPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var previewBase by remember { mutableStateOf<android.net.Uri?>(null) }
+    var viewing by remember { mutableStateOf(false) }
+    val pending = busy || merging || developing > 0
     val colors = MaterialTheme.colorScheme
     val overlay = colors.surfaceContainer.copy(alpha = 0.6f)
     // A Surface, so text below the preview gets the theme's onSurface colour.
@@ -254,6 +268,8 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                         bufferSize = ranges.previewSize,
                         onTexture = { texture = it },
                         modifier = Modifier.fillMaxSize(),
+                        snapshotTick = snapTick,
+                        onSnapshot = { shotPreview = it.asImageBitmap(); controller.preview(snapShot, it) },
                     )
                     FocusOverlay(
                         rotation = rotation,
@@ -265,14 +281,26 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Row(
+                Column(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                Row(
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BackButton(onBack, Modifier.background(overlay, CircleShape))
                     Spacer(Modifier.weight(1f))
-                    if (showHistogram) Histogram(histogram, Modifier.size(width = 120.dp, height = 48.dp))
+                    // Output: the DNG as shot, or developed to a JPEG (CameraJpeg).
+                    val formatLabel = stringResource(if (jpeg) R.string.camera_format_jpeg else R.string.camera_format_raw)
+                    IconButton(
+                        onClick = { jpeg = !jpeg },
+                        modifier = Modifier.background(overlay, CircleShape).semantics { contentDescription = formatLabel },
+                    ) {
+                        Text(if (jpeg) "JPG" else "RAW", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
+                    }
                     // Full-resolution RAW, on lenses that have a measured mode for it.
                     hiResMode?.let { m ->
                         val hrLabel = stringResource(R.string.camera_hi_res, m.megapixels)
@@ -305,6 +333,9 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                             tint = if (showHistogram) colors.onPrimaryContainer else colors.onSurface,
                         )
                     }
+                }
+                // Under the buttons, so the top row keeps its width for them.
+                if (showHistogram) Histogram(histogram, Modifier.size(width = 120.dp, height = 48.dp))
                 }
                 if (merging) {
                     Text(
@@ -356,14 +387,28 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
             Column(Modifier.fillMaxWidth().weight(1f)) {
                 // The shutter in the middle of the space left, as in a camera app.
                 Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp)) {
-                    LastShotThumb(lastShot, onOpenShot, Modifier.size(56.dp).align(Alignment.CenterStart))
+                    LastShotThumb(
+                        lastShot, shotPreview, pending, developing,
+                        onLoaded = { if (it != previewBase) shotPreview = null },
+                        // Still developing: the instant preview; done: the gallery, as a stock camera does.
+                        onOpen = { if (pending || shotPreview != null) viewing = true else onOpenGallery() },
+                        modifier = Modifier.size(56.dp).align(Alignment.CenterStart),
+                    )
                     Box(
                         Modifier.align(Alignment.Center).requiredSize(80.dp)
                             .border(4.dp, colors.onSurface, CircleShape).padding(7.dp)
                             .clip(CircleShape)
                             .background(if (busy) colors.outline else colors.primary)
-                            .clickable(enabled = !busy) { controller.capture() },
-                    )
+                            .clickable(enabled = !busy) {
+                                previewBase = lastShot
+                                snapShot = controller.capture()
+                                snapTick++
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Capturing (frames coming in) or merging them.
+                        if (busy || merging) SpectraLoadingIndicator(Modifier.size(48.dp), color = colors.onPrimary)
+                    }
                     BurstButton(burst, { burst = it }, bracket, { bracket = it }, Modifier.size(56.dp).align(Alignment.CenterEnd))
                 }
                 // Look for the viewfinder.
@@ -377,7 +422,55 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                 }
             }
         }
+        if (viewing) ShotViewer(lastShot, shotPreview, pending, onClose = { viewing = false }, onEdit = { u -> viewing = false; onOpenShot(u) })
     } }
+}
+
+/**
+ * The last shot full screen: the instant preview while it develops, then the developed file
+ * fading in over it. Tap to close; Edit once it is done.
+ */
+@Composable
+private fun ShotViewer(
+    uri: android.net.Uri?,
+    preview: ImageBitmap?,
+    pending: Boolean,
+    onClose: () -> Unit,
+    onEdit: (android.net.Uri) -> Unit,
+) {
+    val ctx = LocalContext.current
+    var full by remember { mutableStateOf<Pair<android.net.Uri, ImageBitmap>?>(null) }
+    LaunchedEffect(uri) {
+        if (uri == null || Build.VERSION.SDK_INT < 29) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching { ctx.contentResolver.loadThumbnail(uri, android.util.Size(2048, 2048), null).asImageBitmap() }.getOrNull()
+        }?.let { full = uri to it }
+    }
+    // The preview while it is the newer picture; the loaded shot once it is.
+    val shown = preview ?: full?.second
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose),
+        contentAlignment = Alignment.Center,
+    ) {
+        Crossfade(shown, label = "shot") { img ->
+            img?.let { Image(it, contentDescription = stringResource(R.string.camera_last_shot), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(24.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.7f), CircleShape)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (pending) {
+                SpectraLoadingIndicator(Modifier.size(32.dp))
+                Text(stringResource(R.string.camera_developing), color = MaterialTheme.colorScheme.onSurface)
+            } else if (uri != null) {
+                FilledTonalButton(onClick = { onEdit(uri) }) { Text(stringResource(R.string.camera_edit_shot)) }
+            }
+        }
+    }
 }
 
 /** The lens buttons, over the bottom of the preview. */
@@ -655,21 +748,45 @@ private fun Histogram(bins: FloatArray, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun LastShotThumb(uri: android.net.Uri?, onOpen: (android.net.Uri) -> Unit, modifier: Modifier) {
+private fun LastShotThumb(
+    uri: android.net.Uri?,
+    /** The instant preview of a shot still on its way; shown in place of [uri]'s thumbnail. */
+    preview: ImageBitmap?,
+    pending: Boolean,
+    /** JPEGs still developing; a badge when more than one is queued. */
+    queued: Int,
+    /** [uri]'s thumbnail is in (so the preview can make way without a blank frame). */
+    onLoaded: (android.net.Uri) -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier,
+) {
     val ctx = LocalContext.current
     var thumb by remember { mutableStateOf<ImageBitmap?>(null) }
+    val loaded = rememberUpdatedState(onLoaded)
     LaunchedEffect(uri) {
-        thumb = if (uri == null || Build.VERSION.SDK_INT < 29) null else withContext(Dispatchers.IO) {
+        if (uri == null || Build.VERSION.SDK_INT < 29) { thumb = null; return@LaunchedEffect }
+        withContext(Dispatchers.IO) {
             runCatching { ctx.contentResolver.loadThumbnail(uri, android.util.Size(160, 160), null).asImageBitmap() }.getOrNull()
-        }
+        }?.let { thumb = it; loaded.value(uri) }
     }
+    val shown = preview ?: thumb
     Box(
         modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(enabled = uri != null) { uri?.let(onOpen) },
+            .clickable { onOpen() },
         contentAlignment = Alignment.Center,
     ) {
-        thumb?.let {
-            Image(it, contentDescription = stringResource(R.string.camera_last_shot), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Crossfade(shown, label = "thumb") { img ->
+            img?.let { Image(it, contentDescription = stringResource(R.string.camera_last_shot), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+        if (pending) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            SpectraLoadingIndicator(Modifier.size(40.dp), color = Color.White)
+            if (queued > 1) {
+                Text(
+                    "$queued", style = MaterialTheme.typography.labelSmall, color = Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                )
+            }
         }
     }
 }

@@ -89,6 +89,8 @@ internal val DEFAULT_ENLARGER = EnlargerParams()
 data class ProfileUiParams(
     val filmProfile: String = "kodak_portra_400",
     val printProfile: String = "kodak_portra_endura",
+    /** "No look": a plain digital develop instead of the film ([DigitalDevelop]). */
+    val noFilm: Boolean = false,
 )
 
 @Immutable
@@ -129,6 +131,11 @@ data class LookUiParams(
     val highlights: Float = 0f,
     /** -100..100: lift (+) or deepen (-) the tones below mid-grey. */
     val shadows: Float = 0f,
+    /**
+     * 0..100: HDR, squeeze the photo's brightness range toward what a print holds (LocalTone).
+     * On by default: it measures each photo and leaves one that already fits alone.
+     */
+    val hdr: Float = CAMERA_HDR,
     val saturation: Float = 0f,
     val vibrance: Float = 0f,
     val gamutCompress: Float = 0f,

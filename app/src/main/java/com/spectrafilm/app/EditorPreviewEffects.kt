@@ -108,7 +108,7 @@ internal fun EditorPreviewEffects(
                 hotPixels = state.rawHotPixels, chromaNoise = state.rawChromaNoise,
                 highlightRecovery = state.rawHighlightRecovery, exposureEv = state.rawExposureEv,
                 straightenDegrees = state.straightenDegrees,
-                localShadows = state.shadows, localHighlights = state.highlights,
+                localShadows = state.shadows, localHighlights = state.highlights, localHdr = state.hdr,
             ),
         )
     }
@@ -262,7 +262,7 @@ internal fun EditorPreviewEffects(
     LaunchedEffect(snapshot, sourceUri, sourceKind, rotation,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
         state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
-        state.straightenDegrees, state.shadows, state.highlights,
+        state.straightenDegrees, state.shadows, state.highlights, state.hdr,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
         state.saturation, state.vibrance, state.gamutCompress, state.selectiveColor) { previewTick++ }

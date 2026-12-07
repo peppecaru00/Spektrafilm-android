@@ -339,7 +339,7 @@ internal class StockPreviewViewModel(
         fun engineRenderer(context: Context): StockPreviewRenderer {
             val app = context.applicationContext
             return StockPreviewRenderer { image, params, toBitmap ->
-                EngineHolder.get(app).simulatePreview(image, params).use { res ->
+                EngineHolder.get(app).simulatePreviewLook(image, params).use { res ->
                     toBitmap(res).asImageBitmap()
                 }
             }

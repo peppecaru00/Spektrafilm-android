@@ -46,6 +46,10 @@ struct Params {
     std::vector<float> gain;            // per frame: output exposure / frame exposure (<= 1 for longer frames)
     std::vector<float> frameNoiseS, frameNoiseO;  // per frame noise model, e.g. a different ISO
     std::vector<int> refCandidates;     // frames the reference is picked from
+    // Per frame black levels, 4 each (CFA order as [black]); empty = [black] for every frame. A
+    // bracket's long frames sit a little higher (dark current): one shared black would leave them an
+    // offset that white balance turns into a magenta veil in the merged shadows.
+    std::vector<float> frameBlack;
     float clip = 0;                     // raw value treated as clipped (0 = 0.98 of white)
 };
 
@@ -268,6 +272,11 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
         if (static_cast<int>(p.frameNoiseS.size()) == N) nS[f] = p.frameNoiseS[f];
         if (static_cast<int>(p.frameNoiseO.size()) == N) nO[f] = p.frameNoiseO[f];
     }
+    const bool perFrameBlack = static_cast<int>(p.frameBlack.size()) == 4 * N;
+    auto bk = [&](int f, int x, int y) {
+        const int c = (x & 1) + 2 * (y & 1);
+        return perFrameBlack ? p.frameBlack[static_cast<size_t>(f) * 4 + c] : p.black[c];
+    };
     const float blackMean = 0.25f * (p.black[0] + p.black[1] + p.black[2] + p.black[3]);
     const float range = std::max(1.0f, p.white - blackMean);
     const float clip = (p.clip > 0 ? p.clip : 0.98f * p.white);
@@ -402,7 +411,7 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
                     for (int x = x0; x < x1; ++x) {
                         const uint16_t v = sample(frames[ref], x, y);
                         if (v >= clip) continue;
-                        refMean += g[ref] * (v - p.black[(x & 1) + 2 * (y & 1)]);
+                        refMean += g[ref] * (v - bk(ref, x, y));
                         ++refN;
                     }
                 refMean = refN ? refMean / refN : 0;
@@ -421,8 +430,7 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
                             if (ax < 0 || ax >= W) continue;
                             const uint16_t a = sample(frames[f], ax, ay), rv = sample(frames[ref], x, y);
                             if (a >= clip || rv >= clip) continue;
-                            const float black = p.black[(x & 1) + 2 * (y & 1)];
-                            const float d = g[f] * (a - black) - g[ref] * (rv - black);
+                            const float d = g[f] * (a - bk(f, x, y)) - g[ref] * (rv - bk(ref, x, y));
                             d2 += d * d;
                             ++n;
                         }
@@ -438,7 +446,7 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
                 for (int y = y0; y < y1; ++y) {
                     const float wy = win[y - oy];
                     for (int x = x0; x < x1; ++x) {
-                        const float black = p.black[(x & 1) + 2 * (y & 1)];
+                        const float black = bk(ref, x, y);  // the output's, as the DNG declares it
                         int fallback = -1;  // the longest unclipped frame, even one the tile check dropped
                         for (int f = 0; f < N; ++f) {
                             // Past the border (a displacement points outside), the nearest sample of the same colour.
@@ -455,7 +463,7 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
                             if (sample(frames[f], qx, qy) >= clip || sample(frames[f], qx + 1, qy) >= clip ||
                                 sample(frames[f], qx, qy + 1) >= clip || sample(frames[f], qx + 1, qy + 1) >= clip)
                                 continue;
-                            xs[f] = g[f] * (sample(frames[f], ax, ay) - black);
+                            xs[f] = g[f] * (sample(frames[f], ax, ay) - bk(f, x, y));
                             ok[f] = wTile[f] >= 1e-3f ? 1 : 2;
                         }
                         for (int k = 0; fallback < 0 && k < N; ++k)
@@ -490,7 +498,7 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
                             sum = wsum = 0;
                             for (int f = 0; f < N; ++f) {
                                 if (fade[f] <= 0) continue;
-                                const float w = fade[f] * std::clamp((fadeEnd[f] - (first / g[f] + black)) / fadeLen, 0.0f, 1.0f);
+                                const float w = fade[f] * std::clamp((fadeEnd[f] - (first / g[f] + bk(f, x, y))) / fadeLen, 0.0f, 1.0f);
                                 sum += w * xs[f];
                                 wsum += w;
                             }
@@ -509,7 +517,7 @@ inline Result merge(const std::vector<Frame>& frames, const Params& p, uint16_t*
     const float scale = static_cast<float>(1 << p.outShift);
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
-            const float v = (acc[static_cast<size_t>(y) * W + x] + p.black[(x & 1) + 2 * (y & 1)]) * scale;
+            const float v = (acc[static_cast<size_t>(y) * W + x] + bk(ref, x, y)) * scale;
             out[static_cast<size_t>(y) * W + x] = static_cast<uint16_t>(std::clamp(std::lround(v), 0L, 65535L));
         }
     return res;

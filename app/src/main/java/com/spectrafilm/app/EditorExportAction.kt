@@ -355,7 +355,7 @@ internal fun startEditorExport(
                                         late.close()
                                     },
                                 ) { cancellation ->
-                                    e.simulate(
+                                    e.simulateLook(
                                         requireNotNull(image) { "render needs a decode" },
                                         exportParams,
                                         RenderKind.EXPORT,

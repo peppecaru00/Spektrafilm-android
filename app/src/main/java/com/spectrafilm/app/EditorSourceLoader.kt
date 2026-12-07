@@ -60,7 +60,7 @@ internal class EditorSourceLoader(
             rotation = rotation,
             creativeTemp = state.creativeWbTemp,
             creativeTint = state.creativeWbTint,
-            balanceToFilmStock = state.balanceToFilmStock,
+            balanceToFilmStock = state.balanceToFilmStock && !state.noFilm,
             filmProfile = state.filmProfile,
             rawHotPixels = state.rawHotPixels,
             rawChromaNoise = state.rawChromaNoise,
@@ -69,6 +69,7 @@ internal class EditorSourceLoader(
             straightenDegrees = state.straightenDegrees,
             localShadows = state.shadows,
             localHighlights = state.highlights,
+            localHdr = state.hdr,
         )
     }
 
@@ -105,6 +106,7 @@ internal class EditorSourceLoader(
                 straightenDegrees = decode.straightenDegrees,
                 localShadows = decode.localShadows,
                 localHighlights = decode.localHighlights,
+                localHdr = decode.localHdr,
             )
             // Begin publication authority in the same main-thread turn as the snapshot. An
             // older caller cannot resume later and reorder itself ahead of a newer UI state.

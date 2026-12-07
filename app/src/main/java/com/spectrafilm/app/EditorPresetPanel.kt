@@ -258,7 +258,7 @@ internal fun EditorPresetPanel(
                                 late.reportOutcome(AppRenderOutcome.CANCELLED)
                             },
                         ) { cancellation ->
-                            e.bakeCubeLut(
+                            e.bakeLookLut(
                                 state.toParams(),
                                 size,
                                 SpektraEngine.SHAPER_NONE,

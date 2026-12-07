@@ -102,6 +102,9 @@ object BuiltInPresets {
         return parsed
     }
 
+    /** The film strip's "No look" tile: the editor as a plain RAW processor ([DigitalDevelop]). */
+    const val NO_LOOK_ID = "no_look"
+
     /** Presets grouped by their `group`, preserving first-seen group order and list order. */
     fun grouped(ctx: Context): Map<String, List<BuiltInPreset>> {
         val out = LinkedHashMap<String, MutableList<BuiltInPreset>>()
@@ -132,6 +135,7 @@ object BuiltInPresets {
     // --- nested-schema mapping (engine SpektraParams camelCase) -> ParamsState ---
 
     private fun applyParams(p: JSONObject, s: ParamsState) {
+        s.noFilm = p.optBoolean("noFilm", false)
         if (p.has("filmProfile")) s.filmProfile = p.optString("filmProfile", s.filmProfile)
         if (p.has("printProfile")) s.printProfile = p.optString("printProfile", s.printProfile)
 

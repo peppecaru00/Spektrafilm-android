@@ -16,6 +16,8 @@
 package com.spectrafilm.app
 
 import android.annotation.SuppressLint
+import android.content.ContentUris
+import android.graphics.Bitmap
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.ImageFormat
@@ -41,7 +43,9 @@ import android.util.Size
 import android.view.Surface
 import com.spectrafilm.libraw.BurstMerge
 import com.spectrafilm.libraw.RawUnpack
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.OutputStream
@@ -154,6 +158,26 @@ class CameraRawController(private val context: Context) {
     @Volatile var bracketed = false
     /** Shoot the open lens's full-resolution sensor mode ([hiResMode]) instead of the binned RAW. */
     @Volatile var hiRes = false
+    /** Before the first shot: the newest photo in the camera album, so the thumbnail is never empty. */
+    fun loadLatestShot() = handler.post {
+        if (_lastShot.value != null || Build.VERSION.SDK_INT < 29) return@post
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID),
+                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("$CAMERA_RELATIVE_PATH%"),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC",
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    _lastShot.compareAndSet(null, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)))
+                }
+            }
+        }
+    }
+
+    /** JPEG-mode shots saved and still developing. */
+    val developing = MutableStateFlow(0)
+    /** Develop each shot into a JPEG ([CameraJpeg]) in place of keeping the DNG. */
+    @Volatile var jpeg = false
     /** The open lens's full-resolution mode; null when it has none (then [hiRes] does nothing). */
     val hiResMode = MutableStateFlow<HiResMode?>(null)
     /** A burst is being merged (after its frames are in). */
@@ -551,19 +575,49 @@ class CameraRawController(private val context: Context) {
         return b
     }
 
-    /** Shoot one RAW frame (or a merged burst) and save it as a DNG; [lastShot] updates when it is written. */
-    fun capture() = handler.post {
-        val d = device ?: return@post
-        val s = session ?: return@post
-        val c = chars ?: return@post
-        val reader = rawReader ?: return@post
-        val preview = previewSurface ?: return@post
+    private var nextShot = 0  // main thread
+    /** The shot being taken; a new one cannot start until the last is saved ([busy]). */
+    @Volatile private var shotSeq = 0
+    /** JPEG mode: each shot's instant preview in the gallery ([preview]), filled in once developed. */
+    private val placeholders = java.util.concurrent.ConcurrentHashMap<Int, CompletableDeferred<Uri?>>()
+
+    /**
+     * Shoot one RAW frame (or a merged burst) and save it as a DNG; [lastShot] updates when it is
+     * written. Returns the shot's id for its [preview].
+     */
+    fun capture(): Int {
+        val id = ++nextShot
+        if (jpeg) placeholders[id] = CompletableDeferred()
+        handler.post { shoot(id) }
+        return id
+    }
+
+    /** The viewfinder frame of shot [id]: into the gallery at once (JPEG mode), the developed JPEG replaces it. */
+    fun preview(id: Int, frame: Bitmap) {
+        placeholders[id]?.let { CameraJpeg.writePreview(context, frame, it) }
+    }
+
+    /** A shot that will not publish (or earlier ones that failed): its preview leaves the gallery. */
+    private fun dropPlaceholders(upTo: Int) {
+        placeholders.keys.filter { it <= upTo }.forEach { k -> placeholders.remove(k)?.let { CameraJpeg.discard(context, it) } }
+    }
+
+    private fun shoot(id: Int) {
+        // A second tap queued before the first shot marked itself busy.
+        if (busy.value) return placeholders.remove(id)?.let { CameraJpeg.discard(context, it) } ?: Unit
+        dropPlaceholders(id - 1)
+        shotSeq = id
+        val d = device ?: return dropPlaceholders(id)
+        val s = session ?: return dropPlaceholders(id)
+        val c = chars ?: return dropPlaceholders(id)
+        val reader = rawReader ?: return dropPlaceholders(id)
+        val preview = previewSurface ?: return dropPlaceholders(id)
         busy.value = true
         val hr = if (hiRes) hiResMode.value else null
         val n = burstFrames.coerceIn(1, if (hr != null) MAX_HR_BURST else MAX_BURST)
         if (n > 1 || hr != null) {
             captureBurst(d, s, c, reader, stillRequest(d, c, reader.surface, preview), n, hr)
-            return@post
+            return
         }
         val b = stillRequest(d, c, reader.surface, preview)
         var image: Image? = null
@@ -573,7 +627,7 @@ class CameraRawController(private val context: Context) {
             val res = result ?: return
             image = null
             try {
-                _lastShot.value = newDng(c, res).use { dng -> saveDng(distortion) { dng.writeImage(it, img) } }
+                published(newDng(c, res).use { dng -> saveDng(distortion) { dng.writeImage(it, img) } })
             } catch (t: Throwable) {
                 error.value = "save: ${t.message}"
             } finally {
@@ -745,10 +799,10 @@ class CameraRawController(private val context: Context) {
             mergeHolds[reader] = false
             mergeExecutor.execute {
                 try {
-                    _lastShot.value = mergeAndSave(
+                    published(mergeAndSave(
                         c, frames.map { it.planes[0].buffer }, IntArray(frames.size) { frames[it].planes[0].rowStride },
                         frames[0].width, frames[0].height, byTime.requireNoNulls(), metered, warp = warp,
-                    ) { frames.forEach { it.close() } }
+                    ) { frames.forEach { it.close() } })
                 } catch (t: Throwable) {
                     error.value = "merge: ${t.message}"
                 } finally {
@@ -817,6 +871,7 @@ class CameraRawController(private val context: Context) {
                 w, h, black, white.toFloat(), noiseS, noiseO, shift, out,
                 gains, FloatArray(frames.size) { noiseOf(results[it], false, noiseS) },
                 FloatArray(frames.size) { noiseOf(results[it], true, noiseO) }, refCandidates,
+                FloatArray(frames.size * 4) { blackLevels(c, results[it / 4])[it % 4] },
             ) ?: error("merge rejected the frames")
             val baselineEv = log2(metered / shortest).coerceAtLeast(0.0) + extraEv
             // The DNG carries the reference's noise model; in the output (shortest exposure) its
@@ -955,7 +1010,7 @@ class CameraRawController(private val context: Context) {
             merging.value = true
             mergeExecutor.execute {
                 try {
-                    _lastShot.value = saveHiRes(c, mode, frames, byTime.requireNoNulls(), metered, warp)
+                    published(saveHiRes(c, mode, frames, byTime.requireNoNulls(), metered, warp))
                 } catch (t: Throwable) {
                     error.value = "HR: ${t.message}"
                 } finally {
@@ -1087,13 +1142,30 @@ class CameraRawController(private val context: Context) {
         else -> androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
     }
 
+    /** JPEG mode's DNGs: private, until developed (or rescued to the gallery). */
+    private val pendingDir get() = File(context.cacheDir, "jpeg_pending")
+
+    /** A saved DNG becomes the thumbnail's shot; a JPEG-mode one only once developed. */
+    private fun published(dng: Uri) {
+        val file = dng.path?.let(::File)?.takeIf { dng.scheme == "file" && it.parentFile == pendingDir }
+        if (file == null) { _lastShot.value = dng; return }
+        developing.update { it + 1 }
+        CameraJpeg.develop(context, dng, placeholders.remove(shotSeq), onFailed = {
+            developing.update { it - 1 }
+            // Never lose the shot: the DNG goes to the album as in RAW mode.
+            runCatching { _lastShot.value = galleryDng(file.name) { o -> file.inputStream().use { it.copyTo(o) } } }
+                .onSuccess { file.delete() }
+                .onFailure { error.value = "JPEG failed; DNG left in app cache" }
+        }) { developing.update { n -> n - 1 }; _lastShot.value = it }
+    }
+
     private fun newDng(c: CameraCharacteristics, result: CaptureResult) = DngCreator(c, result).apply {
         setOrientation(exifOrientation(jpegOrientation(c)))
         // Always ours-marked: the decoder honours BaselineExposure only on Spektrafilm DNGs.
         setDescription(lookId?.let { CameraLookTag.describe(it) } ?: "Spektrafilm")
     }
 
-    /** A new DNG in the camera album, its bytes from [write]. */
+    /** A new DNG, its bytes from [write]: in the camera album, or (JPEG mode) the private [pendingDir]. */
     private fun saveDng(warp: LensDistortion? = null, write: (OutputStream) -> Unit): Uri {
         if (warp != null) {
             // The lens correction goes into the written file, so it passes through a patched copy.
@@ -1111,6 +1183,19 @@ class CameraRawController(private val context: Context) {
             }
         }
         val name = "SPK_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".dng"
+        if (jpeg) {
+            // Two shots in one second must not share a file while both wait to develop.
+            val file = generateSequence(1) { it + 1 }
+                .map { File(pendingDir.apply { mkdirs() }, if (it == 1) name else name.replace(".dng", "_$it.dng")) }
+                .first { !it.exists() }
+            file.outputStream().use(write)
+            return Uri.fromFile(file)
+        }
+        return galleryDng(name, write)
+    }
+
+    /** A new DNG named [name] in the camera album, its bytes from [write]. */
+    private fun galleryDng(name: String, write: (OutputStream) -> Unit): Uri {
         val resolver = context.contentResolver
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {

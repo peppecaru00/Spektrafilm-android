@@ -91,7 +91,7 @@ internal fun startMagnifierRender(
                                 late.close()
                             },
                         ) { cancellation ->
-                            e.simulate(
+                            e.simulateLook(
                                 crop,
                                 renderSnapshot.paramsForCrop(cropFrac),
                                 RenderKind.MAGNIFIER,
@@ -256,7 +256,7 @@ internal fun startRoiPatchRender(
                                     late.close()
                                 },
                             ) { cancellation ->
-                                e.simulatePreview(
+                                e.simulatePreviewLook(
                                     crop,
                                     renderSnapshot.paramsForCrop(
                                         cropFraction = cropFrac,

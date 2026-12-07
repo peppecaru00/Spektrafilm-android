@@ -348,6 +348,8 @@ data class SpektraParams(
     val io: IoParams = IoParams(),
     val settings: SettingsParams = SettingsParams(),
     val toneCurve: ToneCurveParams = ToneCurveParams(),
+    /** "No look": the app develops the image digitally instead of through the film (never read by native). */
+    val digital: Boolean = false,
 ) {
     /**
      * Pack the tone curve into a flat float[] for the JNI bridge:

@@ -357,6 +357,7 @@ object Presets {
         put("version", PRESET_VERSION)
         put("filmProfile", s.filmProfile)
         put("printProfile", s.printProfile)
+        put("noFilm", s.noFilm)
 
         put("input", JSONObject().apply {
             put("inputColorSpace", s.inputColorSpace)
@@ -394,6 +395,7 @@ object Presets {
             put("contrast", s.contrast.toDouble())
             put("highlights", s.highlights.toDouble())
             put("shadows", s.shadows.toDouble())
+            put("hdr", s.hdr.toDouble())
             put("saturation", s.saturation.toDouble())
             put("vibrance", s.vibrance.toDouble())
             put("gamutCompress", s.gamutCompress.toDouble())
@@ -602,6 +604,7 @@ object Presets {
     private fun applyJson(o: JSONObject, s: ParamsState) {
         s.filmProfile = o.optString("filmProfile", s.filmProfile)
         s.printProfile = o.optString("printProfile", s.printProfile)
+        s.noFilm = o.optBoolean("noFilm", false)
 
         o.optJSONObject("input")?.let { i ->
             s.inputColorSpace = i.optString("inputColorSpace", s.inputColorSpace)
@@ -639,6 +642,7 @@ object Presets {
             s.contrast = g.f("contrast", s.contrast)
             s.highlights = g.f("highlights", s.highlights)
             s.shadows = g.f("shadows", s.shadows)
+            s.hdr = g.f("hdr", s.hdr)
             s.saturation = g.f("saturation", s.saturation)
             s.vibrance = g.f("vibrance", s.vibrance)
             s.gamutCompress = g.f("gamutCompress", s.gamutCompress)

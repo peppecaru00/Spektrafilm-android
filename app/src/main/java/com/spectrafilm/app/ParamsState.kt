@@ -93,6 +93,7 @@ class ParamsState {
 
     // --- profiles (Simulation) ---
     var filmProfile by profilesGroup.field({ it.filmProfile }) { copy(filmProfile = it) }
+    var noFilm by profilesGroup.field({ it.noFilm }) { copy(noFilm = it) }
     var printProfile by profilesGroup.field({ it.printProfile }) { copy(printProfile = it) }
 
     // --- Input ---
@@ -142,6 +143,7 @@ class ParamsState {
     var contrast by lookGroup.field({ it.contrast }) { copy(contrast = it) }
     var highlights by lookGroup.field({ it.highlights }) { copy(highlights = it) }
     var shadows by lookGroup.field({ it.shadows }) { copy(shadows = it) }
+    var hdr by lookGroup.field({ it.hdr }) { copy(hdr = it) }
 
     // Creative Saturation / Vibrance [-100,100]; 0 = identity. NOT SpektraParams fields — applied as a
     // post-engine Oklab chroma grade on the output buffer (ColorGrade), so the engine + parity suite
@@ -390,6 +392,7 @@ class ParamsState {
     /** Reset to the engine defaults for the given profile pair. */
     fun loadFrom(p: SpektraParams) {
         filmProfile = p.filmProfile
+        noFilm = p.digital
         printProfile = p.printProfile
 
         inputColorSpace = p.io.inputColorSpace
@@ -560,6 +563,8 @@ class ParamsState {
     ): SpektraParams = SpektraParams(
         filmProfile = filmOverride ?: filmProfile,
         printProfile = printOverride ?: printProfile,
+        // A stock tile previews its candidate film, so it never takes "No look".
+        digital = noFilm && filmOverride == null && printOverride == null,
         camera = CameraParams(
             exposureCompensationEv = exposureCompensationEv,
             autoExposure = autoExposure,

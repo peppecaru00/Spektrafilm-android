@@ -114,6 +114,7 @@ internal class GradeCache(
         val straightenDegrees: Float = 0f,
         val localShadows: Float = 0f,
         val localHighlights: Float = 0f,
+        val localHdr: Float = 0f,
     )
 
     /**

@@ -37,6 +37,8 @@ internal suspend fun CoroutineScope.runRecipeRestore(
     offerPreviousEdit: suspend () -> Unit = {},
     /** The look a Spektrafilm camera RAW was shot with ([CameraLookTag]), for its first open. */
     cameraLook: suspend () -> BuiltInPreset? = { null },
+    /** Whether the source is a Spektrafilm camera RAW: it opens with HDR on ([CAMERA_HDR]). */
+    cameraShot: suspend () -> Boolean = { false },
 ) {
     val snackbarHost = screen.snackbarHost
     val hasRecipeState = screen.hasRecipeState
@@ -145,6 +147,16 @@ internal suspend fun CoroutineScope.runRecipeRestore(
                 status = ctx.getString(R.string.editor_status_applied_builtin, shotLook.name)
             } else if (sourceChanged && !preserveSessionCursor) {
                 launch { offerPreviousEdit() }
+            }
+            // Our camera's RAWs keep the whole range (HDR merges, highlight protection): open them
+            // squeezed into what the film shows, as the camera's JPEG is; the slider takes it off.
+            if (sourceChanged && !preserveSessionCursor && cameraShot()) {
+                state.hdr = CAMERA_HDR
+                // As its JPEG: the camera's exposure stands (no look re-meter), and "No look" in
+                // the viewfinder opens as No look here.
+                state.autoExposure = false
+                if (shotLook == null) state.noFilm = true
+                previewTick++
             }
         }
         is RecipeReadResult.Unsupported -> {

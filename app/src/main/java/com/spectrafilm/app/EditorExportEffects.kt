@@ -351,7 +351,7 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
                         late.close()
                     },
                 ) { cancellation ->
-                    activeEngine.simulate(image, params, RenderKind.EXPORT, cancellation)
+                    activeEngine.simulateLook(image, params, RenderKind.EXPORT, cancellation)
                 }.also { r ->
                     sceneTap = runCatching {
                         captureSceneTapForGainmap(app, image, params, r.width, r.height, descriptor)

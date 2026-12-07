@@ -274,6 +274,8 @@
     <string name="tool_curve_highlights">Highlights</string>
     <string name="tool_curve_highlights_help">Recovers (+) the bright areas of the photo by up to 2 stops of exposure, before the film; − brightens them. Texture inside them keeps its contrast.</string>
     <string name="tool_curve_shadows">Shadows</string>
+    <string name="tool_hdr">HDR</string>
+    <string name="tool_hdr_help">Squeezes a high-contrast photo (a window and a dark room) into what the film can show: bright areas come down, dark ones come up, texture keeps its contrast. Does nothing to a photo that already fits.</string>
     <string name="tool_curve_shadows_help">Opens up (+) the dark areas of the photo by up to 2 stops of exposure, before the film; − deepens them. Texture inside them keeps its contrast.</string>
     <string name="tool_curve_show">Show curve</string>
     <string name="tool_curve_hide">Hide curve</string>

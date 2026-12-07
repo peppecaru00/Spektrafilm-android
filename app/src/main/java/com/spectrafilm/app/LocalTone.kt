@@ -12,8 +12,12 @@
  *    upsampled and applied to full-resolution luminance (the fast guided filter), which keeps
  *    the edge awareness at full size.
  * 3. A per-pixel exposure gain from that base: Shadows lifts what sits well below the photo's
- *    log-average brightness, Highlights moves what sits well above it (− recovers), up to ±[MAX_EV] stops.
+ *    log-average brightness but fades out again toward black (blacks keep their depth), Highlights moves what sits well above it (− recovers), up to ±[MAX_EV] stops.
  *    Fine texture keeps its contrast because the gain varies only with the smooth base.
+ *
+ * 4. HDR (optional, [hdrPlan]) lifts the key to mid-grey and scales the base's log range above
+ *    and below it to fit under white (Durand & Dorsey's base/detail tone mapping): the room comes
+ *    up, the window stays under white, the texture in both keeps its contrast.
  *
  * The gain multiplies R, G and B alike, so colours keep their ratios exactly as with exposure.
  * Everything is relative to the image size, so a preview proxy and the export agree.
@@ -25,6 +29,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -35,16 +40,46 @@ object LocalTone {
     private const val EPS = 0.35f             // log2 variance below which detail is smoothed away
     private const val MAX_EV = 2.0f
     private const val SHADOW_CENTER = -1.75f  // stops from the log-average where the lift is half on
+    // Lightroom-style: Shadows fades back out toward black, so deep blacks stay black (and their
+    // noise stays down) instead of getting the most lift; half off this far under the log-average.
+    private const val BLACK_CENTER = -4.5f
+    private const val BLACK_WIDTH = 0.8f
     private const val HIGHLIGHT_CENTER = 1.25f
+    // HDR, the way a phone camera develops: the scene's key to mid-grey, what lies above it
+    // squeezed under white, the shadows kept within a few stops below it.
+    private val HDR_KEY = log2(0.18f)
+    private const val HDR_WHITE = 0.5f        // log2: where the brightest region may land (renders roll off to it)
+    private const val HDR_MAX_LIFT = 5f       // stops: past this a dark frame stays dark (noise)
+    private const val HDR_SHADOW_STOPS = 4f   // how far below the key the darkest regions may stay
+    private const val HDR_MIN_SCALE = 0.3f    // never flatter than this (detail stays, the base gets too flat)
     private const val WIDTH = 0.6f            // stops: softness of the transition
     private const val FLOOR = -20f            // log2 floor for black pixels
     private val INV_LN2 = (1.0 / ln(2.0)).toFloat()
 
-    fun isNeutral(shadows: Float, highlights: Float) = shadows == 0f && highlights == 0f
+    fun isNeutral(shadows: Float, highlights: Float, hdr: Float = 0f) = shadows == 0f && highlights == 0f && hdr == 0f
+
+    /** HDR for one photo: base scale above and below the key, and the lift of the key, in EV. */
+    internal data class Hdr(val up: Float, val down: Float, val lift: Float)
+
+    /**
+     * HDR [hdr] 0..100 for a photo of log2 key [key] whose darkest and brightest regions sit [lo]
+     * and [hi] stops from it. At 100 the key goes to mid-grey (at most [HDR_MAX_LIFT] up), the
+     * brightest region to [HDR_WHITE] and the darkest to [HDR_SHADOW_STOPS] under the key; a photo
+     * that already fits is left alone. Lower amounts go part of the way.
+     */
+    internal fun hdrPlan(key: Float, lo: Float, hi: Float, hdr: Float): Hdr {
+        val a = min(hdr, 100f) / 100f
+        if (a <= 0f) return Hdr(1f, 1f, 0f)
+        val lift = (HDR_KEY - key).coerceIn(0f, HDR_MAX_LIFT)
+        val room = HDR_WHITE - (key + lift)  // stops between the lifted key and white
+        val up = if (hi > room && hi > 0f) (room / hi).coerceIn(HDR_MIN_SCALE, 1f) else 1f
+        val down = if (-lo > HDR_SHADOW_STOPS) (HDR_SHADOW_STOPS / -lo).coerceIn(HDR_MIN_SCALE, 1f) else 1f
+        return Hdr(1f - a * (1f - up), 1f - a * (1f - down), a * lift)
+    }
 
     /** Exposure change in EV for a base brightness [base] (log2, relative to the log-average 0). */
     internal fun evAt(base: Float, shadows: Float, highlights: Float): Float {
-        val ws = 1f / (1f + exp((base - SHADOW_CENTER) / WIDTH))
+        val ws = 1f / (1f + exp((base - SHADOW_CENTER) / WIDTH)) / (1f + exp(-(base - BLACK_CENTER) / BLACK_WIDTH))
         val wh = 1f / (1f + exp(-(base - HIGHLIGHT_CENTER) / WIDTH))
         // Both brighten their range when positive (Lightroom); Highlights − recovers.
         return MAX_EV * (shadows / 100f * ws + highlights / 100f * wh)
@@ -64,8 +99,10 @@ object LocalTone {
         shadows: Float,
         highlights: Float,
         isCancelled: () -> Boolean = { false },
+        /** 0..100: HDR range compression ([hdrScale]). */
+        hdr: Float = 0f,
     ) {
-        if (isNeutral(shadows, highlights) || width <= 0 || height <= 0) return
+        if (isNeutral(shadows, highlights, hdr) || width <= 0 || height <= 0) return
         require(data.isDirect) { "local tone requires a direct buffer" }
         val pixels = width.toLong() * height
         val needed = pixels * 3L * Float.SIZE_BYTES
@@ -97,6 +134,14 @@ object LocalTone {
         val lit = grid.filter { it > FLOOR + 1f }
         val key = if (lit.isEmpty()) 0f else lit.sum() / lit.size
         for (k in grid.indices) grid[k] -= key
+        // HDR: the scene's span from its darkest to brightest regions (a few cells either end
+        // left out); bases outside it get the end's change, so the darkest blacks stay below the rest.
+        val sorted = lit.map { it - key }.sorted()
+        val lo = if (sorted.isEmpty()) 0f else sorted[(sorted.size * 0.02f).toInt()]
+        val hi = if (sorted.isEmpty()) 0f else sorted[min(sorted.size - 1, (sorted.size * 0.995f).toInt())]
+        val plan = hdrPlan(key, lo, hi, hdr)
+        val upK = plan.up - 1f
+        val downK = plan.down - 1f
 
         // 2. Self-guided filter on the grid: base = a * L + b with box-averaged a, b.
         val mean = boxMean(grid, gw, gh)
@@ -131,7 +176,10 @@ object LocalTone {
                 val bv = lerp(lerp(mb[c00], mb[c01], t), lerp(mb[c10], mb[c11], t), ty)
                 val r = f.get(i); val gr = f.get(i + 1); val bl = f.get(i + 2)
                 val base = av * (log2Lum(r, gr, bl) - key) + bv
-                val ev = evAt(base, shadows, highlights)
+                val hdrEv = if (base > 0f) upK * min(base, hi) else downK * max(base, lo)
+                // Shadows/Highlights pick their range where HDR has put the region, not where it was:
+                // else HDR lifts the deep shadows past Shadows' black fade and the slider finds nothing.
+                val ev = evAt(base + hdrEv, shadows, highlights) + hdrEv + plan.lift
                 if (ev != 0f) {
                     val gain = 2f.pow(ev)
                     f.put(i, r * gain); f.put(i + 1, gr * gain); f.put(i + 2, bl * gain)

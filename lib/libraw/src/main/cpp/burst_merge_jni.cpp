@@ -15,7 +15,8 @@
 extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_BurstMerge_nativeMerge(
     JNIEnv* env, jobject, jobjectArray frames, jintArray rowStrides, jint width, jint height, jfloatArray black,
     jfloat white, jfloat noiseS, jfloat noiseO, jint outShift, jobject out, jfloatArray result,
-    jfloatArray gains, jfloatArray frameNoiseS, jfloatArray frameNoiseO, jintArray refCandidates) {
+    jfloatArray gains, jfloatArray frameNoiseS, jfloatArray frameNoiseO, jintArray refCandidates,
+    jfloatArray frameBlack) {
     const jsize n = env->GetArrayLength(frames);
     if (n < 1 || width < 2 || height < 2 || (width & 1) || (height & 1)) return JNI_FALSE;
     if (env->GetArrayLength(rowStrides) != n || env->GetArrayLength(black) != 4 || env->GetArrayLength(result) < 2)
@@ -57,6 +58,11 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_BurstMerge_nat
         return JNI_FALSE;
     for (float gv : p.gain)
         if (!(gv > 0.0f && gv <= 1.0f)) return JNI_FALSE;
+    if (frameBlack) {
+        if (env->GetArrayLength(frameBlack) != 4 * n) return JNI_FALSE;
+        p.frameBlack.resize(4 * n);
+        env->GetFloatArrayRegion(frameBlack, 0, 4 * n, p.frameBlack.data());
+    }
     if (refCandidates) {
         const jsize m = env->GetArrayLength(refCandidates);
         p.refCandidates.resize(m);

@@ -12,6 +12,8 @@
     <string name="camera_shutter">Shutter</string>
     <string name="camera_ev">Exposure compensation</string>
     <string name="camera_last_shot">Last shot</string>
+    <string name="camera_developing">Developing…</string>
+    <string name="camera_edit_shot">Edit</string>
     <string name="camera_burst">Burst merge</string>
     <string name="camera_burst_single">Single RAW</string>
     <string name="camera_burst_frames">Merge %1$d RAW frames</string>
@@ -21,6 +23,8 @@
     <string name="camera_burst_label_bracket">HDR</string>
     <string name="camera_tint">Tint</string>
     <string name="camera_protect_highlights">Protect highlights in merged bursts</string>
+    <string name="camera_format_jpeg">Save as JPEG (tap for RAW)</string>
+    <string name="camera_format_raw">Save as RAW (tap for JPEG)</string>
     <string name="camera_hi_res">Full-resolution RAW (%1$d MP)</string>
     <string name="camera_burst_merging">Merging %1$d frames…</string>
 </resources>

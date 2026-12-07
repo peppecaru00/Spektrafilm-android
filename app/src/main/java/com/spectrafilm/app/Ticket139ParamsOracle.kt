@@ -15,6 +15,7 @@ internal object Ticket139ParamsOracle {
     private val EXPECTED_PERSISTED_PARAMS_FIELDS = setOf(
         "filmProfile",
         "printProfile",
+        "noFilm",
         "input.inputColorSpace",
         "input.inputCctfDecoding",
         "input.spectralUpsampling",
@@ -41,6 +42,7 @@ internal object Ticket139ParamsOracle {
         "grade.contrast",
         "grade.highlights",
         "grade.shadows",
+        "grade.hdr",
         "grade.saturation",
         "grade.vibrance",
         "grade.gamutCompress",
@@ -197,6 +199,7 @@ internal object Ticket139ParamsOracle {
     private val EXPECTED_PERSISTED_PARAMS_SENTINELS: Map<String, PersistedSentinel> = linkedMapOf(
         "filmProfile" to text("kodak_ektar_100"),
         "printProfile" to text("kodak_supra_endura"),
+        "noFilm" to flag(true),
         "input.inputColorSpace" to text("ProPhoto RGB"),
         "input.inputCctfDecoding" to flag(true),
         "input.spectralUpsampling" to text("MALLETT2019"),
@@ -223,6 +226,7 @@ internal object Ticket139ParamsOracle {
         "grade.contrast" to number("8"),
         "grade.highlights" to number("5"),
         "grade.shadows" to number("-3"),
+        "grade.hdr" to number("7"),
         "grade.saturation" to number("6"),
         "grade.vibrance" to number("4"),
         "grade.gamutCompress" to number("3"),

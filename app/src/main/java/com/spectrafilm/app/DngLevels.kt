@@ -12,6 +12,9 @@ package com.spectrafilm.app
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** A DNG NoiseProfile averaged over channels (variance = [s]·x + [o], x in 0..1) and its BaselineExposure. */
+internal data class DngNoise(val s: Double, val o: Double, val baselineEv: Double)
+
 internal object DngLevels {
     private const val TAG_SUB_IFDS = 330
     private const val TAG_PHOTOMETRIC = 262
@@ -28,30 +31,20 @@ internal object DngLevels {
         readNoiseDivisor: Double = noiseDivisor,
     ): Boolean = Patcher(buf).scale(factor, noiseDivisor, baselineEv, readNoiseDivisor)
 
+    /** The noise model and BaselineExposure of the DNG in [buf] (read only), or null without a NoiseProfile. */
+    fun noise(buf: ByteBuffer): DngNoise? = Patcher(buf).noise()
+
     private class Patcher(private val buf: ByteBuffer) {
         fun scale(factor: Int, noiseDivisor: Double, baselineEv: Double, readNoiseDivisor: Double): Boolean {
-            buf.order(if (buf.get(0) == 'I'.code.toByte()) ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN)
-            val pending = ArrayDeque<Long>()
-            pending.add(buf.getInt(4).toLong() and 0xFFFFFFFFL)
-            val seen = HashSet<Long>()
             var patched = false
-            while (pending.isNotEmpty()) {
-                val ifd = pending.removeFirst()
-                if (ifd <= 0 || ifd + 2 > buf.limit() || !seen.add(ifd)) continue
-                val n = buf.getShort(ifd.toInt()).toInt() and 0xFFFF
-                val entries = (0 until n).map { (ifd + 2 + 12L * it).toInt() }
-                fun tag(e: Int) = buf.getShort(e).toInt() and 0xFFFF
-                entries.filter { tag(it) == TAG_SUB_IFDS }.forEach { e -> values(e).forEach { pending.add(readUInt(e, it)) } }
-                val next = (buf.getInt(ifd.toInt() + 2 + 12 * n).toLong() and 0xFFFFFFFFL)
-                pending.add(next)
+            walk { entries, cfa ->
                 entries.filter { tag(it) == TAG_BASELINE_EXPOSURE && type(it) == 10 }.forEach { e ->
                     val at = values(e).first()
                     val den = buf.getInt(at + 4).takeIf { it != 0 } ?: 1
                     buf.putInt(at, Math.round((buf.getInt(at).toDouble() / den + baselineEv) * 100).toInt())
                     buf.putInt(at + 4, 100)
                 }
-                val cfa = entries.any { tag(it) == TAG_PHOTOMETRIC && readUInt(it, values(it).first()) == PHOTOMETRIC_CFA.toLong() }
-                if (!cfa) continue
+                if (!cfa) return@walk
                 for (e in entries) when (tag(e)) {
                     TAG_BLACK_LEVEL, TAG_WHITE_LEVEL -> values(e).forEach { scaleNumber(e, it, factor) }
                     // (S, O) pairs per channel: S is the shot term, O the read term.
@@ -63,6 +56,44 @@ internal object DngLevels {
             }
             return patched
         }
+
+        fun noise(): DngNoise? {
+            var s = Double.NaN
+            var o = Double.NaN
+            var baseline = 0.0
+            walk { entries, _ ->
+                for (e in entries) when {
+                    tag(e) == TAG_BASELINE_EXPOSURE && type(e) == 10 -> values(e).first().let { at ->
+                        baseline = buf.getInt(at).toDouble() / (buf.getInt(at + 4).takeIf { it != 0 } ?: 1)
+                    }
+                    tag(e) == TAG_NOISE_PROFILE && type(e) == 12 -> {
+                        val v = values(e).map { buf.getDouble(it) }
+                        s = v.filterIndexed { k, _ -> k % 2 == 0 }.average()
+                        o = v.filterIndexed { k, _ -> k % 2 == 1 }.average()
+                    }
+                }
+            }
+            return if (s.isFinite() && o.isFinite()) DngNoise(s, o, baseline) else null
+        }
+
+        /** Visit every IFD (IFD0, its chain and SubIFDs) once, with whether it holds the CFA image. */
+        private fun walk(visit: (entries: List<Int>, cfa: Boolean) -> Unit) {
+            buf.order(if (buf.get(0) == 'I'.code.toByte()) ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN)
+            val pending = ArrayDeque<Long>()
+            pending.add(buf.getInt(4).toLong() and 0xFFFFFFFFL)
+            val seen = HashSet<Long>()
+            while (pending.isNotEmpty()) {
+                val ifd = pending.removeFirst()
+                if (ifd <= 0 || ifd + 2 > buf.limit() || !seen.add(ifd)) continue
+                val n = buf.getShort(ifd.toInt()).toInt() and 0xFFFF
+                val entries = (0 until n).map { (ifd + 2 + 12L * it).toInt() }
+                entries.filter { tag(it) == TAG_SUB_IFDS }.forEach { e -> values(e).forEach { pending.add(readUInt(e, it)) } }
+                pending.add(buf.getInt(ifd.toInt() + 2 + 12 * n).toLong() and 0xFFFFFFFFL)
+                visit(entries, entries.any { tag(it) == TAG_PHOTOMETRIC && readUInt(it, values(it).first()) == PHOTOMETRIC_CFA.toLong() })
+            }
+        }
+
+        private fun tag(e: Int) = buf.getShort(e).toInt() and 0xFFFF
 
         private fun type(e: Int) = buf.getShort(e + 2).toInt() and 0xFFFF
 
