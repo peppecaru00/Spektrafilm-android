@@ -87,7 +87,7 @@ internal object AtomicJsonStore {
         write(file, maxBytes) { output -> output.write(bytes) }
     }
 
-    /** [writer] must not close [OutputStream]; AtomicFile owns close/sync/commit. */
+    /** [writer] must not close [OutputStream]; this owns close/sync/commit. */
     fun write(file: File, maxBytes: Int, writer: (OutputStream) -> Unit) {
         require(maxBytes >= 0) { "maxBytes must be non-negative" }
         withPathLock(file) {
@@ -95,19 +95,22 @@ internal object AtomicJsonStore {
             if (!parent.isDirectory && !parent.mkdirs()) {
                 throw IOException("could not create document directory: $parent")
             }
-            val atomic = AtomicFile(file)
-            var stream: FileOutputStream? = null
+            // AtomicFile's own sibling name, so its openRead() still discards a leftover. Not
+            // AtomicFile.finishWrite: it only logs a failed rename, and the caller would believe
+            // the document was saved.
+            val pending = File(file.path + ".new")
             try {
-                stream = atomic.startWrite()
-                writer(LimitedOutputStream(stream, maxBytes.toLong()))
-                atomic.finishWrite(stream)
-                stream = null
-            } catch (failure: Throwable) {
-                if (stream != null) {
-                    runCatching { atomic.failWrite(stream) }
-                        .exceptionOrNull()
-                        ?.let(failure::addSuppressed)
+                FileOutputStream(pending).use { stream ->
+                    writer(LimitedOutputStream(stream, maxBytes.toLong()))
+                    stream.flush()
+                    stream.fd.sync()
                 }
+                // rename(2) replaces the target on Android; where it cannot (Windows hosts), replace it here.
+                if (!pending.renameTo(file) && !(file.delete() && pending.renameTo(file))) {
+                    throw IOException("could not replace $file")
+                }
+            } catch (failure: Throwable) {
+                if (pending.exists() && !pending.delete()) failure.addSuppressed(IOException("could not delete $pending"))
                 throw failure
             }
         }

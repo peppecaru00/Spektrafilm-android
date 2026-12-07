@@ -1,8 +1,10 @@
 package com.spectrafilm.app
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,6 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +40,10 @@ class SettingsDataStoreTest {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
         jobs += job
-        val dataStore = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
+        // Okio storage: the file storage's rename cannot replace an existing file on a Windows
+        // host JVM (it can on Android), so every second write would fail here.
+        val storage = OkioStorage(FileSystem.SYSTEM, PreferencesSerializer) { file.absolutePath.toPath() }
+        val dataStore = PreferenceDataStoreFactory.create(storage = storage, scope = scope)
         return SettingsDataStore(dataStore, scope) to dataStore
     }
 
