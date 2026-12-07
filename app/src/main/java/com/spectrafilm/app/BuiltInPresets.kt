@@ -112,6 +112,23 @@ object BuiltInPresets {
     /** Apply a built-in preset's authored params onto [into]. Omitted fields are untouched. */
     fun apply(preset: BuiltInPreset, into: ParamsState) = applyParams(preset.params, into)
 
+    /** The built-in look made on [filmProfile], whose recipe is that stock's own defaults. */
+    fun recipeFor(ctx: Context, filmProfile: String): BuiltInPreset? =
+        runCatching { load(ctx) }.getOrDefault(emptyList()).firstOrNull { it.filmProfile == filmProfile }
+
+    /**
+     * A stock's own recipe: the generic stock character, then [preset]'s film, paper, grain,
+     * halation, couplers, contrast, filters and slide mode. Exposure and output stay the user's.
+     */
+    fun applyRecipe(preset: BuiltInPreset, into: ParamsState) {
+        into.resetStockCharacter()
+        val p = JSONObject(preset.params.toString())
+        listOf("camera", "settings", "toneCurve").forEach { p.remove(it) }
+        // Of io only slide mode is the stock's (Kodachrome is viewed as a positive).
+        p.optJSONObject("io")?.let { io -> p.put("io", JSONObject().apply { if (io.has("scanFilm")) put("scanFilm", io.get("scanFilm")) }) }
+        applyParams(p, into)
+    }
+
     // --- nested-schema mapping (engine SpektraParams camelCase) -> ParamsState ---
 
     private fun applyParams(p: JSONObject, s: ParamsState) {

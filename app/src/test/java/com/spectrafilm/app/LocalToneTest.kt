@@ -41,7 +41,7 @@ class LocalToneTest {
 
     @Test fun highlightsRecoverTheBrightAreaOnly() {
         val before = scene(); val after = scene()
-        LocalTone.applyInPlace(after, w, h, shadows = 0f, highlights = 100f)
+        LocalTone.applyInPlace(after, w, h, shadows = 0f, highlights = -100f)
         assertTrue(stops(px(after, 350, 100), px(before, 350, 100)) < -0.8f)
         assertEquals(0f, stops(px(after, 50, 100), px(before, 50, 100)), 0.1f)
     }

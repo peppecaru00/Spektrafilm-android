@@ -17,6 +17,7 @@ import com.spectrafilm.libraw.RawDecoder
 import com.spectrafilm.libraw.WhiteBalance
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.exp
 
 object RawWhiteBalance {
@@ -90,6 +91,44 @@ object RawWhiteBalance {
         val tint = if (sceneG > 0 && locusG > 0) sceneG / locusG else 1.0
         return cct.toFloat().coerceIn(MIN_K, MAX_K) to
             (if (tint in 0.2..5.0) tint.toFloat() else 1f).coerceIn(MIN_TINT, MAX_TINT)
+    }
+
+    /**
+     * The camera's response (R, G, B with G = 1) to a white lit at [kelvin] with its green scaled
+     * by [tint] (the decoder's custom-WB tint: a plain green factor), through the XYZ->camera
+     * matrix [camXyz]. Its reciprocal is the WB gains. Kelvin is nudged so [asShot] reads it back.
+     */
+    fun cameraNeutral(kelvin: Float, tint: Float, camXyz: DoubleArray): DoubleArray {
+        fun neutral(k: Double): DoubleArray {
+            val aces = mulVec(ACES_XYZ_TO_RGB, CreativeWhiteBalance.whitepointXyz(k))
+            aces[1] *= tint.toDouble()
+            val cam = mulVec(camXyz, mulVec(ACES_RGB_TO_XYZ, aces))
+            return doubleArrayOf(cam[0] / cam[1], 1.0, cam[2] / cam[1])
+        }
+        // Only Kelvin: asShot's own tint estimate is far flatter than this factor, so chasing
+        // it too would blow a 0.03 tint up into a strong colour cast.
+        var k = kelvin.toDouble()
+        repeat(20) {
+            val n = neutral(k)
+            val k2 = asShot(doubleArrayOf(1 / n[0], 1.0, 1 / n[2]), camXyz)?.first ?: return n
+            k = (k * kelvin / k2).coerceIn(1000.0, 30000.0)
+        }
+        return neutral(k)
+    }
+
+    /** Kelvin/tint on [cameraNeutral]'s scale for a camera [neutral] (e.g. auto WB's), or null. */
+    fun cameraKelvinTint(neutral: DoubleArray, camXyz: DoubleArray): Pair<Float, Float>? {
+        val k = asShot(doubleArrayOf(1 / neutral[0], 1.0, 1 / neutral[2]), camXyz)?.first ?: return null
+        // More green tint lowers both R/G and B/G: bisect on their product.
+        val target = ln(neutral[0] * neutral[2])
+        var lo = MIN_TINT
+        var hi = MAX_TINT
+        repeat(24) {
+            val mid = (lo + hi) / 2
+            val n = cameraNeutral(k, mid, camXyz)
+            if (ln(n[0] * n[2]) > target) lo = mid else hi = mid
+        }
+        return k to (lo + hi) / 2
     }
 
     /** Hernandez 1999, falling back to McCamy 1992; null outside 1500..25000 K. */

@@ -146,6 +146,10 @@
     <string name="editor_snack_slide_mode">Slide mode</string>
     <string name="editor_snack_switched_to">Switched to %1$s</string>
     <string name="editor_snack_use_defaults">Use its defaults</string>
+    <string name="editor_snack_reset_character">Reset grain &amp; halation</string>
+    <string name="editor_sim_film_scope">Portra 400, Gold 200, Ektar 100, CineStill 800T, Kodachrome 64 and Tri-X 400 bring their own paper, grain, halation and contrast. Other stocks change only the emulsion.</string>
+    <string name="editor_snack_recipe_applied">%1$s with its own recipe</string>
+    <string name="editor_snack_keep_mine">Keep my settings</string>
 
     <!-- Demo source, reset edits, white-balance eyedropper, share -->
     <string name="editor_snack_demo_failed">Could not select the demo; the previous source was restored.</string>

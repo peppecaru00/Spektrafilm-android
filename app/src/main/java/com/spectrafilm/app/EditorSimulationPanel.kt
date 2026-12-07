@@ -90,21 +90,30 @@ internal fun EditorSimulationPanel(
                 )
                 if (newPrint != oldPrint) state.printProfile = newPrint
                 val name = StockCatalog.displayName(ctx, id)
-                // A reversal (slide) film is most naturally viewed as a
-                // positive — nudge Slide mode if the print is still showing;
-                // otherwise offer to drop the previous stock's tweaks.
-                if (SilverPrint.isSilverFilm(id) && newPrint != oldPrint) {
+                val recipe = BuiltInPresets.recipeFor(ctx, id)
+                if (recipe != null) {
+                    // A stock with its own recipe brings it (paper, grain, halation, contrast,
+                    // filters); "Keep my settings" puts the previous ones back on the new emulsion.
+                    val before = runCatching { Presets.toJsonString(state) }.getOrNull()
+                    BuiltInPresets.applyRecipe(recipe, state)
+                    offerSnackbarSuggestion(scope, snackbarHost,
+                        ctx.getString(R.string.editor_snack_recipe_applied, name),
+                        ctx.getString(R.string.editor_snack_keep_mine)) {
+                        before?.let { json -> runCatching { Presets.decode(org.json.JSONObject(json), state) } }
+                    }
+                } else if (SilverPrint.isSilverFilm(id) && newPrint != oldPrint) {
                     offerSnackbarSuggestion(scope, snackbarHost,
                         ctx.getString(R.string.editor_snack_silver_paper, StockCatalog.displayName(ctx, newPrint)),
-                        ctx.getString(R.string.editor_snack_use_defaults)) { state.resetStockCharacter() }
+                        ctx.getString(R.string.editor_snack_reset_character)) { state.resetStockCharacter() }
                 } else if (StockCatalog.isReversalFilm(ctx, id) && !state.scanFilm) {
+                    // A reversal (slide) film is most naturally viewed as a positive.
                     offerSnackbarSuggestion(scope, snackbarHost,
                         ctx.getString(R.string.editor_snack_slide_film, name),
                         ctx.getString(R.string.editor_snack_slide_mode)) { state.scanFilm = true }
                 } else {
                     offerSnackbarSuggestion(scope, snackbarHost,
                         ctx.getString(R.string.editor_snack_switched_to, name),
-                        ctx.getString(R.string.editor_snack_use_defaults)) { state.resetStockCharacter() }
+                        ctx.getString(R.string.editor_snack_reset_character)) { state.resetStockCharacter() }
                 }
             }
         },
@@ -116,7 +125,7 @@ internal fun EditorSimulationPanel(
                 state.lastColourPrint = null
                 offerSnackbarSuggestion(scope, snackbarHost,
                     ctx.getString(R.string.editor_snack_switched_to, StockCatalog.displayName(ctx, id)),
-                    ctx.getString(R.string.editor_snack_use_defaults)) { state.resetStockCharacter() }
+                    ctx.getString(R.string.editor_snack_reset_character)) { state.resetStockCharacter() }
             }
         },
     )

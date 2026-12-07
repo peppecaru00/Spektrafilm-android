@@ -34,6 +34,24 @@ class BuiltInPresetsApplyTest {
         )
     }
 
+    /** "Use its defaults" after a stock switch: that stock's recipe, but exposure stays the user's. */
+    @Test
+    fun aStockRecipeBringsItsCharacterNotItsExposure() {
+        val preset = loadPreset("cinestill_800t")
+        val state = ParamsState().apply {
+            exposureCompensationEv = 1.7f
+            halHalationAmount = 0.123f
+        }
+
+        BuiltInPresets.applyRecipe(preset, state)
+
+        assertEquals("cinestill_800t", state.filmProfile)
+        assertEquals("kodak_2383", state.printProfile)
+        assertEquals("exposure is the user's", 1.7f, state.exposureCompensationEv)
+        val reference = ParamsState().also { BuiltInPresets.apply(preset, it) }
+        assertEquals("halation is the recipe's", reference.halHalationAmount, state.halHalationAmount)
+    }
+
     @Test
     fun triXSwitchesToSilverPaperAtItsGrade() {
         val state = ParamsState()

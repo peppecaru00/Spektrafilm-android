@@ -73,6 +73,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -87,7 +89,7 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private enum class CamControl { ISO, SHUTTER, FOCUS, EV }
+private enum class CamControl { ISO, SHUTTER, FOCUS, EV, WB, TINT }
 
 /** "1/250", "1/2", "2s". */
 internal fun formatShutter(ns: Long): String {
@@ -147,7 +149,16 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
     var control by rememberSaveable { mutableStateOf(CamControl.SHUTTER) }
     var burst by rememberSaveable { mutableIntStateOf(1) }
     LaunchedEffect(burst) { controller.burstFrames = burst }
+    var bracket by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(bracket) { controller.bracketed = bracket }
+    val overEv by controller.overexposeEv.collectAsState()
     val merging by controller.merging.collectAsState()
+    val underEv by controller.underexposeEv.collectAsState()
+    var protect by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(protect) { controller.protectHighlights = protect }
+    val hiResMode by controller.hiResMode.collectAsState()
+    var hiRes by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(hiRes) { controller.hiRes = hiRes }
 
     // Open (or switch) the camera once the GL surface has handed over its texture.
     LaunchedEffect(lensId, texture) {
@@ -262,6 +273,28 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                     BackButton(onBack, Modifier.background(overlay, CircleShape))
                     Spacer(Modifier.weight(1f))
                     if (showHistogram) Histogram(histogram, Modifier.size(width = 120.dp, height = 48.dp))
+                    // Full-resolution RAW, on lenses that have a measured mode for it.
+                    hiResMode?.let { m ->
+                        val hrLabel = stringResource(R.string.camera_hi_res, m.megapixels)
+                        IconButton(
+                            onClick = { hiRes = !hiRes },
+                            modifier = Modifier.background(if (hiRes) colors.primaryContainer else overlay, CircleShape)
+                                .semantics { contentDescription = hrLabel },
+                        ) {
+                            Text("HR", style = MaterialTheme.typography.labelLarge, color = if (hiRes) colors.onPrimaryContainer else colors.onSurface)
+                        }
+                    }
+                    // Highlight protection for merged bursts: on = darkened for blown highlights.
+                    val protectLabel = stringResource(R.string.camera_protect_highlights)
+                    IconButton(
+                        onClick = { protect = !protect },
+                        modifier = Modifier.background(if (protect) colors.primaryContainer else overlay, CircleShape),
+                    ) {
+                        Icon(
+                            MaterialSymbols.Exposure, contentDescription = protectLabel,
+                            tint = if (protect) colors.onPrimaryContainer else colors.onSurface,
+                        )
+                    }
                     val histLabel = stringResource(R.string.editor_histogram)
                     IconButton(
                         onClick = { showHistogram = !showHistogram },
@@ -275,7 +308,12 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                 }
                 if (merging) {
                     Text(
-                        stringResource(R.string.camera_burst_merging, burst),
+                        stringResource(R.string.camera_burst_merging, burst) + when {
+                            overEv > 0f && underEv >= 0.05f -> "  −%.1f / +%.1f EV".format(underEv, overEv)
+                            overEv > 0f -> "  +%.1f EV".format(overEv)
+                            underEv > 0f -> "  −%.1f EV".format(underEv)
+                            else -> ""
+                        },
                         color = colors.onSurface,
                         modifier = Modifier.background(overlay, RoundedCornerShape(8.dp)).padding(12.dp),
                     )
@@ -326,7 +364,7 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                             .background(if (busy) colors.outline else colors.primary)
                             .clickable(enabled = !busy) { controller.capture() },
                     )
-                    BurstButton(burst, { burst = it }, Modifier.size(56.dp).align(Alignment.CenterEnd))
+                    BurstButton(burst, { burst = it }, bracket, { bracket = it }, Modifier.size(56.dp).align(Alignment.CenterEnd))
                 }
                 // Look for the viewfinder.
                 Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
@@ -388,29 +426,35 @@ private fun ExposureRow(
                 CamControl.SHUTTER -> settings.exposureNs == null
                 CamControl.FOCUS -> settings.focusDiopters == null
                 CamControl.EV -> false
+                CamControl.WB -> settings.wbKelvin == null
+                CamControl.TINT -> settings.wbTint == null
             }
             val label = when (c) {
                 CamControl.ISO -> "ISO"
                 CamControl.SHUTTER -> "S"
                 CamControl.FOCUS -> stringResource(R.string.camera_focus)
                 CamControl.EV -> "EV"
+                CamControl.WB -> "WB"
+                CamControl.TINT -> stringResource(R.string.camera_tint)
             }
             val value = when (c) {
                 CamControl.ISO -> (settings.iso ?: live.iso).toString()
                 CamControl.SHUTTER -> formatShutter(settings.exposureNs ?: live.exposureNs)
                 CamControl.FOCUS -> "%.1f".format(Locale.US, settings.focusDiopters ?: live.focusDiopters)
                 CamControl.EV -> "%+.1f".format(Locale.US, settings.evSteps * ranges.evStep)
+                CamControl.WB -> "${((settings.wbKelvin ?: live.wbKelvin) / 50f).roundToInt() * 50}K"
+                CamControl.TINT -> "%.3f".format(Locale.US, settings.wbTint ?: live.wbTint)
             }
             val accent = if (c == open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             Column(
-                Modifier.clip(RoundedCornerShape(10.dp)).clickable { onTap(c) }.padding(horizontal = 10.dp, vertical = 2.dp),
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable { onTap(c) }.padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     if (auto) "A $label" else label,
                     color = accent.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium,
                 )
-                Text(value, color = accent, style = MaterialTheme.typography.titleLarge)
+                Text(value, color = accent, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             }
         }
     }
@@ -418,7 +462,7 @@ private fun ExposureRow(
 
 /** How many RAW frames each shot merges: tap for the menu. */
 @Composable
-private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, bracket: Boolean, onBracket: (Boolean) -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val desc = stringResource(R.string.camera_burst)
     Box(modifier) {
@@ -435,7 +479,11 @@ private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, modifier: Modifier
             val fg = if (frames > 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             Text("${frames}×", color = fg, style = MaterialTheme.typography.titleMedium)
             Text(
-                stringResource(if (frames > 1) R.string.camera_burst_label_merge else R.string.camera_burst_label_single),
+                stringResource(when {
+                    frames > 1 && bracket -> R.string.camera_burst_label_bracket
+                    frames > 1 -> R.string.camera_burst_label_merge
+                    else -> R.string.camera_burst_label_single
+                }),
                 color = fg, style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -449,11 +497,22 @@ private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, modifier: Modifier
                     trailingIcon = if (n == frames) ({ Icon(MaterialSymbols.Check, contentDescription = null) }) else null,
                 )
             }
+            // Bracketing needs a short and a long group: from 3 frames up.
+            androidx.compose.material3.HorizontalDivider()
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(stringResource(R.string.camera_burst_bracket)) },
+                onClick = { onBracket(!bracket); open = false },
+                enabled = frames >= 3,
+                trailingIcon = { androidx.compose.material3.Switch(checked = bracket && frames >= 3, onCheckedChange = null) },
+            )
         }
     }
 }
 
 private val BURST_OPTIONS = listOf(1, 2, 3, 4, 6, 8, 12)
+private const val WB_MIN_K = 2000f
+private const val WB_MAX_K = 10000f
+private const val TINT_SPAN = 0.15f
 
 /** How a setting maps to the dial: its position 0..1, the setting at a position, and its text. */
 private class DialSpec(val pos: Float, val at: (Float) -> ManualSettings, val text: (Float) -> String, val steps: Int, val auto: ManualSettings, val isAuto: Boolean)
@@ -477,6 +536,22 @@ private fun dialSpec(control: CamControl, s: ManualSettings, live: LiveExposure,
         val max = r.minFocusDiopters.coerceAtLeast(0.01f)
         DialSpec(((s.focusDiopters ?: live.focusDiopters) / max).coerceIn(0f, 1f), { s.copy(focusDiopters = it * max) },
             { "%.1f".format(Locale.US, it * max) }, 0, s.copy(focusDiopters = null), s.focusDiopters == null)
+    }
+    // Kelvin moves evenly in mired (1e6/K), as the eye sees a colour shift.
+    CamControl.WB -> {
+        val lo = 1e6f / WB_MAX_K; val hi = 1e6f / WB_MIN_K
+        fun k(p: Float) = (1e6f / (hi - p * (hi - lo)) / 50f).roundToInt() * 50
+        val cur = (s.wbKelvin ?: live.wbKelvin).coerceIn(WB_MIN_K, WB_MAX_K)
+        DialSpec(((hi - 1e6f / cur) / (hi - lo)).coerceIn(0f, 1f), { s.copy(wbKelvin = k(it).toFloat()) },
+            { "${k(it)}K" }, 0, s.copy(wbKelvin = null), s.wbKelvin == null)
+    }
+    CamControl.TINT -> {
+        // A narrow span for fine control: 0.03 is already a visible cast.
+        val lo = 1f - TINT_SPAN; val hi = 1f + TINT_SPAN
+        fun t(p: Float) = ((lo + p * (hi - lo)) * 200).roundToInt() / 200f
+        val cur = (s.wbTint ?: live.wbTint).coerceIn(lo, hi)
+        DialSpec((cur - lo) / (hi - lo), { s.copy(wbTint = t(it)) }, { "%.3f".format(Locale.US, t(it)) }, 0,
+            s.copy(wbTint = null), s.wbTint == null)
     }
     CamControl.EV -> {
         val first = r.evSteps.first; val n = (r.evSteps.last - first).coerceAtLeast(1)
@@ -516,22 +591,27 @@ private fun ControlDial(
         ) {
             Text("A", style = MaterialTheme.typography.titleMedium, color = if (spec.isAuto) colors.onPrimary else colors.onSurface)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        RulerDial(spec.pos, spec.steps, { onChange(spec.at(it)) }, Modifier.weight(1f).padding(horizontal = 8.dp)) {
             Text(spec.text(spec.pos), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-            RulerDial(spec.pos, spec.steps, { onChange(spec.at(it)) }, Modifier.fillMaxWidth().height(22.dp))
         }
     }
 }
 
-/** Ticks that slide under a centre mark; dragging left raises the value. [steps] > 0 snaps. */
+/**
+ * Ticks that slide under a centre mark, [label] above them; dragging anywhere on either (the
+ * whole value area, not just the ticks) moves it, left raises the value. [steps] > 0 snaps.
+ */
 @Composable
-private fun RulerDial(pos: Float, steps: Int, onPos: (Float) -> Unit, modifier: Modifier) {
+private fun RulerDial(pos: Float, steps: Int, onPos: (Float) -> Unit, modifier: Modifier, label: @Composable () -> Unit) {
     val current = androidx.compose.runtime.rememberUpdatedState(pos)
+    // The drag handler outlives recompositions (switching ISO -> S keeps it), so it must call
+    // the setting shown now, not the one it was created with.
+    val setPos = androidx.compose.runtime.rememberUpdatedState(onPos)
     val tick = MaterialTheme.colorScheme.onSurface
     val mark = MaterialTheme.colorScheme.primary
     // Raw finger position, so a snapping dial still follows small drags.
     var dragPos by remember { mutableStateOf(pos) }
-    Canvas(
+    Column(
         modifier.pointerInput(steps) {
             val span = size.width * 1.5f  // the whole range is 1.5 dial widths
             detectHorizontalDragGestures(
@@ -539,10 +619,13 @@ private fun RulerDial(pos: Float, steps: Int, onPos: (Float) -> Unit, modifier: 
             ) { change, dx ->
                 change.consume()
                 dragPos = (dragPos - dx / span).coerceIn(0f, 1f)
-                onPos(if (steps > 0) (dragPos * steps).roundToInt().toFloat() / steps else dragPos)
+                setPos.value(if (steps > 0) (dragPos * steps).roundToInt().toFloat() / steps else dragPos)
             }
         },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        label()
+        Canvas(Modifier.fillMaxWidth().height(22.dp)) {
         val span = size.width * 1.5f
         val cx = size.width / 2
         val count = if (steps > 0) steps else 40
@@ -555,6 +638,7 @@ private fun RulerDial(pos: Float, steps: Int, onPos: (Float) -> Unit, modifier: 
             drawLine(tick.copy(alpha = fade), Offset(x, size.height - h), Offset(x, size.height), strokeWidth = 1.5.dp.toPx())
         }
         drawLine(mark, Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2.5.dp.toPx())
+        }
     }
 }
 
@@ -591,8 +675,8 @@ private fun LastShotThumb(uri: android.net.Uri?, onOpen: (android.net.Uri) -> Un
 }
 
 /**
- * Taps on the viewfinder (focus and follow there; tap the box again to let go), and the boxes
- * over it: faces thin and white, the tapped subject yellow while followed, white once lost.
+ * Taps on the viewfinder (single AF there; tap the box again to let go), and the boxes
+ * over it: faces thin and white, the tapped box yellow while focusing, white once locked.
  * The frame is fitted inside the view exactly as [CameraViewfinder] draws it.
  */
 @Composable

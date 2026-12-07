@@ -12,7 +12,7 @@
  *    upsampled and applied to full-resolution luminance (the fast guided filter), which keeps
  *    the edge awareness at full size.
  * 3. A per-pixel exposure gain from that base: Shadows lifts what sits well below the photo's
- *    log-average brightness, Highlights pulls down what sits well above it, up to ±[MAX_EV] stops.
+ *    log-average brightness, Highlights moves what sits well above it (− recovers), up to ±[MAX_EV] stops.
  *    Fine texture keeps its contrast because the gain varies only with the smooth base.
  *
  * The gain multiplies R, G and B alike, so colours keep their ratios exactly as with exposure.
@@ -46,8 +46,8 @@ object LocalTone {
     internal fun evAt(base: Float, shadows: Float, highlights: Float): Float {
         val ws = 1f / (1f + exp((base - SHADOW_CENTER) / WIDTH))
         val wh = 1f / (1f + exp(-(base - HIGHLIGHT_CENTER) / WIDTH))
-        // Shadows +: lift. Highlights +: recover (darken), as in Capture One's HDR tool.
-        return MAX_EV * (shadows / 100f * ws - highlights / 100f * wh)
+        // Both brighten their range when positive (Lightroom); Highlights − recovers.
+        return MAX_EV * (shadows / 100f * ws + highlights / 100f * wh)
     }
 
     private fun log2Lum(r: Float, g: Float, b: Float): Float {

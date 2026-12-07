@@ -21,6 +21,7 @@
  */
 #include "raw_decoder.h"
 #include "dng_gain_map.h"
+#include "dng_warp.h"
 #include "fd_read_all.h"
 #include "raw_input_snapshot.h"
 #include "raw_decode_budget.h"
@@ -2814,6 +2815,23 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
             std::string("LibRaw dcraw_process() failed: ") + libraw_strerror(rc);
         return result;
     }
+    // Lens distortion (OpcodeList3 WarpRectilinear), on the demosaiced image while it is still
+    // in sensor orientation, as the DNG describes it. Only on Spektrafilm DNGs: the camera
+    // corrects its viewfinder but not the RAW, and the DNG carries our calibration of that;
+    // other DNGs keep the framing they have always had here.
+    if (source.isDng && std::strncmp(raw.imgdata.other.desc, "Spektrafilm", 11) == 0 &&
+        raw.imgdata.image != nullptr) {
+        const auto& op3 = raw.imgdata.color.dng_levels.rawopcodes[2];
+        const dngwarp::Warp warp = dngwarp::parse(static_cast<const uint8_t*>(op3.data), op3.len);
+        const auto& s = raw.imgdata.sizes;
+        if (!dngwarp::isIdentity(warp, s.iwidth, s.iheight)) {
+            dngwarp::apply(&raw.imgdata.image[0][0], s.iwidth, s.iheight, 4, warp);
+#ifdef __ANDROID__
+            __android_log_print(ANDROID_LOG_INFO, "sfraw", "lens distortion corrected (%dx%d)", s.iwidth, s.iheight);
+#endif
+        }
+        if (cancellationRequested(options)) return cancellationFailure();
+    }
     // The bitmap below is made from imgdata.image alone.
     raw.releaseRawStore();
 
@@ -2900,9 +2918,17 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
         }
         if (lo > 0.0f && lo < 1.0f) highlightGain = 1.0f / lo;
     }
+    // A Spektrafilm burst darkened to keep its highlights says by how much in
+    // BaselineExposure; brighten it back here, after LibRaw's clip, so they land above 1.0.
+    // Other DNGs keep their established look: the tag is honoured only on ours.
+    float baselineGain = 1.0f;
+    if (std::strncmp(raw.imgdata.other.desc, "Spektrafilm", 11) == 0) {
+        const float b = raw.imgdata.color.dng_levels.baseline_exposure;
+        if (std::isfinite(b) && b > 0.0f && b <= 4.0f) baselineGain = std::exp2(b);
+    }
     const float processedScale = (image->bits == 16
         ? (1.0f / 65535.0f)
-        : (1.0f / 255.0f)) * highlightGain;
+        : (1.0f / 255.0f)) * highlightGain * baselineGain;
 
     // Cap the longest edge to options.maxLongEdge (proxy bound) DURING the uint16->float
     // copy: subsample img->data straight into the final-sized buffer so we never hold a

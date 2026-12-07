@@ -17,5 +17,10 @@
     <string name="camera_burst_frames">Merge %1$d RAW frames</string>
     <string name="camera_burst_label_single">single</string>
     <string name="camera_burst_label_merge">merge</string>
+    <string name="camera_burst_bracket">Bracketed HDR (max range)</string>
+    <string name="camera_burst_label_bracket">HDR</string>
+    <string name="camera_tint">Tint</string>
+    <string name="camera_protect_highlights">Protect highlights in merged bursts</string>
+    <string name="camera_hi_res">Full-resolution RAW (%1$d MP)</string>
     <string name="camera_burst_merging">Merging %1$d frames…</string>
 </resources>

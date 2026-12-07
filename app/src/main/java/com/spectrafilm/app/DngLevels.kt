@@ -4,7 +4,8 @@
  * DngCreator writes the sensor's own BlackLevel/WhiteLevel (e.g. 64/1023 on a 10-bit sensor)
  * and the single-frame NoiseProfile. A merged burst is stored with more bits (scaled by
  * 2^k) and less noise, so those tags are rewritten in place: black and white times the
- * scale, the noise model divided by the frames merged. Only the CFA image's IFD is touched.
+ * scale, the noise model divided by the frames merged. Only the CFA image's IFD is touched,
+ * except BaselineExposure (IFD0), raised by the EV a highlight-protected burst was darkened.
  */
 package com.spectrafilm.app
 
@@ -17,13 +18,18 @@ internal object DngLevels {
     private const val TAG_BLACK_LEVEL = 50714
     private const val TAG_WHITE_LEVEL = 50717
     private const val TAG_NOISE_PROFILE = 51041
+    private const val TAG_BASELINE_EXPOSURE = 50730
     private const val PHOTOMETRIC_CFA = 32803
 
     /** Patch [buf] (the whole file, writable). False when no CFA IFD was found. */
-    fun scale(buf: ByteBuffer, factor: Int, noiseDivisor: Double): Boolean = Patcher(buf).scale(factor, noiseDivisor)
+    fun scale(
+        buf: ByteBuffer, factor: Int, noiseDivisor: Double, baselineEv: Double = 0.0,
+        /** Divisor of the noise model's read (O) term; a bracket's long frames lower it more. */
+        readNoiseDivisor: Double = noiseDivisor,
+    ): Boolean = Patcher(buf).scale(factor, noiseDivisor, baselineEv, readNoiseDivisor)
 
     private class Patcher(private val buf: ByteBuffer) {
-        fun scale(factor: Int, noiseDivisor: Double): Boolean {
+        fun scale(factor: Int, noiseDivisor: Double, baselineEv: Double, readNoiseDivisor: Double): Boolean {
             buf.order(if (buf.get(0) == 'I'.code.toByte()) ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN)
             val pending = ArrayDeque<Long>()
             pending.add(buf.getInt(4).toLong() and 0xFFFFFFFFL)
@@ -38,11 +44,20 @@ internal object DngLevels {
                 entries.filter { tag(it) == TAG_SUB_IFDS }.forEach { e -> values(e).forEach { pending.add(readUInt(e, it)) } }
                 val next = (buf.getInt(ifd.toInt() + 2 + 12 * n).toLong() and 0xFFFFFFFFL)
                 pending.add(next)
+                entries.filter { tag(it) == TAG_BASELINE_EXPOSURE && type(it) == 10 }.forEach { e ->
+                    val at = values(e).first()
+                    val den = buf.getInt(at + 4).takeIf { it != 0 } ?: 1
+                    buf.putInt(at, Math.round((buf.getInt(at).toDouble() / den + baselineEv) * 100).toInt())
+                    buf.putInt(at + 4, 100)
+                }
                 val cfa = entries.any { tag(it) == TAG_PHOTOMETRIC && readUInt(it, values(it).first()) == PHOTOMETRIC_CFA.toLong() }
                 if (!cfa) continue
                 for (e in entries) when (tag(e)) {
                     TAG_BLACK_LEVEL, TAG_WHITE_LEVEL -> values(e).forEach { scaleNumber(e, it, factor) }
-                    TAG_NOISE_PROFILE -> if (type(e) == 12) values(e).forEach { buf.putDouble(it, buf.getDouble(it) / noiseDivisor) }
+                    // (S, O) pairs per channel: S is the shot term, O the read term.
+                    TAG_NOISE_PROFILE -> if (type(e) == 12) values(e).forEachIndexed { k, at ->
+                        buf.putDouble(at, buf.getDouble(at) / if (k % 2 == 0) noiseDivisor else readNoiseDivisor)
+                    }
                 }
                 patched = true
             }

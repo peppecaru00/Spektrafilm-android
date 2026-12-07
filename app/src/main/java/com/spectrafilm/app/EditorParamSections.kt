@@ -341,6 +341,11 @@ internal fun SimulationSection(
                     onSelect = onFilmProfileChange,
                     previewHost = filmPreviewHost,
                 )
+                Text(
+                    stringResource(R.string.editor_sim_film_scope),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 // The curve viewer is reference material for the stock just picked.
                 OutlinedButton(
                     onClick = onOpenFilmCurves,

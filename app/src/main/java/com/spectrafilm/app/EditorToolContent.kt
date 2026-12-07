@@ -189,7 +189,8 @@ internal fun ColumnScope.EditorToolContent(
             presetRepo = presetRepo,
             snackbarHost = snackbarHost,
             recipeKey = recipeKey,
-            builtInGroups = builtInGroups,
+            // Built-in looks are folded into the film stocks (each stock brings its recipe).
+            builtInGroups = emptyMap(),
             presetUi = presetUi,
             presetImporter = presetImporter,
             presetExporter = presetExporter,
@@ -199,7 +200,7 @@ internal fun ColumnScope.EditorToolContent(
             presetBaselineJsonState = presetBaselineJsonState,
             lastBuiltInOutputState = lastBuiltInOutputState,
             lastBuiltInIdState = lastBuiltInIdState,
-            presetPreviewHost = presetPreviewHost(),
+            presetPreviewHost = null,
             stripSourceKey = sourceUri,
             stripPaused = previewBusy || interacting.value,
             bakingLutState = bakingLutState,
