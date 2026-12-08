@@ -4,11 +4,10 @@
  *
  * A JPEG shot is a DNG first (single, burst, bracket or HR: the same file RAW mode keeps),
  * developed the way the editor would export it on first open, with the look picked in the
- * viewfinder (none: the editor's No look, [DigitalDevelop]), with HDR on ([CAMERA_HDR]) and chroma-only noise reduction sized by the
- * DNG's own NoiseProfile. That profile is the sensor's per-ISO calibrated noise model from
- * the HAL (SENSOR_NOISE_PROFILE), already divided by the frames a merge averaged
- * ([DngLevels.scale]), so a merged shot gets less smoothing than a single frame at the
- * same ISO. Luma noise is left as it is. The DNG never reaches the gallery: it is written to the
+ * viewfinder (none: the editor's No look, [DigitalDevelop]), with HDR on ([CAMERA_HDR]) and chroma-only
+ * noise reduction at [CAMERA_CHROMA_NR]: the denoiser measures the noise in the image itself, so a
+ * fixed strength already cleans a high-ISO single frame more than a merged burst. Luma noise is
+ * left as it is. The DNG never reaches the gallery: it is written to the
  * app's cache and deleted once its JPEG is in the camera album (moved there only if the develop fails).
  */
 package com.spectrafilm.app
@@ -29,33 +28,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.io.FileInputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.nio.channels.FileChannel
-import kotlin.math.log2
-import kotlin.math.pow
-import kotlin.math.sqrt
 
 /** HDR amount a camera shot gets: its JPEG, and its RAW on first open in the editor. */
 internal const val CAMERA_HDR = 80f
 
-/**
- * Chroma NR strength 0..100 for a shot with noise model [n]: it follows the relative noise two stops
- * under mid-grey of the rendered image (where chroma blotches show first), in raw terms
- * lowered by the BaselineExposure the render adds back.
- * shortcut: the 2%..50% → 0..80 mapping is a first calibration, by eye
- * against Lightroom's default colour NR (25); retune on device shots across ISO.
- */
-internal fun jpegChromaNoise(n: DngNoise): Float {
-    val pushed = n.baselineEv.coerceIn(0.0, 4.0)
-    val x = 0.045 / 2.0.pow(pushed)
-    val relative = sqrt((n.s * x + n.o).coerceAtLeast(0.0)) / x
-    val chroma = (80 * log2(relative / 0.02) / log2(25.0)).coerceIn(0.0, 80.0)
-    return chroma.toFloat()
-}
+/** Chroma NR a camera shot gets: Lightroom's default colour NR. */
+internal const val CAMERA_CHROMA_NR = 25f
 
 internal object CameraJpeg {
     private val scope = CoroutineScope(SupervisorJob() + ProcessDispatchers.default)
@@ -128,16 +110,6 @@ internal object CameraJpeg {
     private suspend fun render(app: Context, dng: Uri, preview: Deferred<Uri?>?): Uri {
         val io = ProcessDispatchers.io
         val source = resolveBatchSources(app, listOf(dng)).single()
-        val noise = withContext(io) {
-            runCatching {
-                app.contentResolver.openFileDescriptor(dng, "r")?.use { fd ->
-                    FileInputStream(fd.fileDescriptor).channel.use { ch ->
-                        DngLevels.noise(ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size()))
-                    }
-                }
-            }.getOrNull()
-        }
-        val chroma = noise?.let(::jpegChromaNoise) ?: 25f
         val engine = withContext(io) { EngineHolder.get(app) }
         val profiles = withContext(io) { runCatching { engine.listProfiles() }.getOrDefault(emptyList()) }
         val edit = ownEditFor(null, profiles, AppSettings.from(app)::applyDefaultsTo)
@@ -145,13 +117,13 @@ internal object CameraJpeg {
         look?.let { BuiltInPresets.apply(it, edit.state) }
         // RAW-stage only (decode): the film simulation itself runs exactly as the editor's.
         edit.state.apply {
-            rawChromaNoise = chroma
+            rawChromaNoise = CAMERA_CHROMA_NR
             hdr = CAMERA_HDR
             // The camera metered the shot and HDR keyed it; a look's re-meter (center-weighted) would
             // expose for the window again and undo the lift. Its EV compensation still applies.
             autoExposure = false
         }
-        Diag.i("camera jpeg: look=${look?.id} noise=$noise -> chroma=$chroma hdr=$CAMERA_HDR")
+        Diag.i("camera jpeg: look=${look?.id} chroma=$CAMERA_CHROMA_NR hdr=$CAMERA_HDR")
         // "No look" in the viewfinder: no film, the editor's plain digital develop ([DigitalDevelop]).
         if (look == null) edit.state.noFilm = true
         releaseGpuAfterFullResRender("before camera jpeg")

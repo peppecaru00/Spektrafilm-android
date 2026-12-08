@@ -79,7 +79,7 @@ class ProxyDiskCacheTest {
         // Off is the default spelling: a pre-#259 proxy keeps its key and stays valid.
         assertEquals(
             base,
-            ProxyDiskCache.cacheKey(request().copy(hotPixels = false, chromaNoise = 0f), source, app),
+            ProxyDiskCache.cacheKey(request().copy(hotPixels = false, chromaNoise = 0f, lumaNoise = 0f), source, app),
         )
         val hot = ProxyDiskCache.cacheKey(request().copy(hotPixels = true), source, app)
         val cnr = ProxyDiskCache.cacheKey(request().copy(chromaNoise = 40f), source, app)
@@ -87,6 +87,9 @@ class ProxyDiskCacheTest {
         assertNotEquals(base, cnr)
         assertNotEquals(hot, cnr)
         assertNotEquals(cnr, ProxyDiskCache.cacheKey(request().copy(chromaNoise = 41f), source, app))
+        val lnr = ProxyDiskCache.cacheKey(request().copy(lumaNoise = 40f), source, app)
+        assertNotEquals(base, lnr)
+        assertNotEquals(cnr, lnr)
     }
 
     @Test

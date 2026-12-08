@@ -48,6 +48,7 @@ fun decodeRawToLinear(
     memoryDegraded: AtomicBoolean? = null,
     hotPixels: Boolean = false,
     chromaNoise: Float = 0f,
+    lumaNoise: Float = 0f,
     highlightRecovery: Float = 0f,
     exposureEv: Float = 0f,
     admittedBytes: Long = 0L,
@@ -56,7 +57,7 @@ fun decodeRawToLinear(
     return decodeRawWithMemoryFallback(maxEdge, memoryDegraded, allowReducedFallback) { edge, halfSize ->
         decodeRawAtEdge(
             ctx, uri, wb, temperatureK, tint, edge, halfSize, cancellation,
-            hotPixels, chromaNoise, highlightRecovery, exposureEv, admittedBytes,
+            hotPixels, chromaNoise, lumaNoise, highlightRecovery, exposureEv, admittedBytes,
         )
     }
 }
@@ -175,6 +176,7 @@ private fun decodeRawAtEdge(
     cancellation: RawDecodeCancellation?,
     hotPixels: Boolean,
     chromaNoise: Float,
+    lumaNoise: Float,
     highlightRecovery: Float,
     exposureEv: Float,
     admittedBytes: Long,
@@ -189,6 +191,7 @@ private fun decodeRawAtEdge(
         maxLongEdge = maxEdge,
         hotPixelCorrection = hotPixels,
         chromaNoiseReduction = chromaNoise,
+        lumaNoiseReduction = lumaNoise,
         highlightRecovery = highlightRecovery,
         exposureEv = exposureEv,
         admittedBytes = admittedBytes,

@@ -200,6 +200,9 @@ internal object ProxyDiskCache {
             if (request.chromaNoise > 0f) {
                 append("cnr=").append(request.chromaNoise.toRawBits()).append('\n')
             }
+            if (request.lumaNoise > 0f) {
+                append("lnr=").append(request.lumaNoise.toRawBits()).append('\n')
+            }
             if (request.highlightRecovery > 0f) {
                 append("hlr=").append(request.highlightRecovery.toRawBits()).append('\n')
             }

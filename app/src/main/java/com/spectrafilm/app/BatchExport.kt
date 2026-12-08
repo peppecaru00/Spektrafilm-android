@@ -277,6 +277,7 @@ internal fun batchDecodeRequest(
         filmProfile = state.filmProfile,
         rawHotPixels = state.rawHotPixels,
         rawChromaNoise = state.rawChromaNoise,
+        rawLumaNoise = state.rawLumaNoise,
         rawHighlightRecovery = state.rawHighlightRecovery,
         rawExposureEv = state.rawExposureEv,
         straightenDegrees = state.straightenDegrees,

@@ -60,22 +60,26 @@ class PresetsRoundTripTest {
         val src = ParamsState().apply {
             rawHotPixels = true
             rawChromaNoise = 35f
+            rawLumaNoise = 20f
         }
         val dst = ParamsState()
         Presets.decode(JSONObject(Presets.toJsonString(src)), dst)
         assertTrue(dst.rawHotPixels)
         assertEquals(35f, dst.rawChromaNoise, 1e-4f)
+        assertEquals(20f, dst.rawLumaNoise, 1e-4f)
 
         // A recipe written before #259 has no clean-up keys: both stay off.
         val old = JSONObject(Presets.toJsonString(ParamsState()))
         old.getJSONObject("raw").apply {
             remove("hotPixels")
             remove("chromaNoise")
+            remove("lumaNoise")
         }
         val fromOld = ParamsState()
         Presets.decode(old, fromOld)
         assertFalse(fromOld.rawHotPixels)
         assertEquals(0f, fromOld.rawChromaNoise, 0f)
+        assertEquals(0f, fromOld.rawLumaNoise, 0f)
 
         // An out-of-range strength from a hand-edited file is clamped, not trusted.
         val wild = JSONObject(Presets.toJsonString(ParamsState()))

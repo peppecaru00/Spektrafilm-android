@@ -111,6 +111,7 @@ internal object Ticket139Fixtures {
         rawTint = 0.92f
         rawHotPixels = true
         rawChromaNoise = 12f
+        rawLumaNoise = 18f
         rawHighlightRecovery = 0.5f
         rawExposureEv = -1f
         creativeWbTemp = 7f

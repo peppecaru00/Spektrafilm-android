@@ -43,6 +43,8 @@ internal data class SourceDecodeRequest(
     val rawHotPixels: Boolean = false,
     /** Opt-in RAW chroma noise reduction strength 0..100 (#259); ignored for non-RAW. */
     val rawChromaNoise: Float = 0f,
+    /** RAW luminance noise reduction strength 0..100; ignored for non-RAW. */
+    val rawLumaNoise: Float = 0f,
     /** RAW highlight recovery 0..1 and pre-demosaic exposure EV; ignored for non-RAW. */
     val rawHighlightRecovery: Float = 0f,
     val rawExposureEv: Float = 0f,
@@ -110,6 +112,7 @@ internal fun decodeIdentityOf(request: SourceDecodeRequest): String = with(reque
         // Appended only when on, so every identity minted before #259 is unchanged.
         (if (rawHotPixels) ";hot=1" else "") +
         (if (rawChromaNoise > 0f) ";cnr=${rawChromaNoise.toRawBits()}" else "") +
+        (if (rawLumaNoise > 0f) ";lnr=${rawLumaNoise.toRawBits()}" else "") +
         (if (rawHighlightRecovery > 0f) ";hlr=${rawHighlightRecovery.toRawBits()}" else "") +
         (if (rawExposureEv != 0f) ";rev=${rawExposureEv.toRawBits()}" else "") +
         // Likewise appended only when non-zero, so unstraightened identities are unchanged.
@@ -205,6 +208,7 @@ internal suspend fun decodeSourceRequest(
                         rawMemoryDegraded,
                         hotPixels = request.rawHotPixels,
                         chromaNoise = request.rawChromaNoise,
+                        lumaNoise = request.rawLumaNoise,
                         highlightRecovery = request.rawHighlightRecovery,
                         exposureEv = request.rawExposureEv,
                         admittedBytes = admittedBytes,

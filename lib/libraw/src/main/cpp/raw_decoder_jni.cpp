@@ -130,7 +130,7 @@ bool isCancelled(const CancellationLease& lease) {
 
 spectrafilm::DecodeOptions readOptions(
     jint wbMode, jdouble temperatureK, jdouble tint, jboolean halfSize,
-    jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise, jfloat highlightRecovery, jfloat exposureEv,
+    jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise, jfloat lumaNoise, jfloat highlightRecovery, jfloat exposureEv,
     const CancellationLease& cancellation) {
     spectrafilm::DecodeOptions options;
     switch (wbMode) {
@@ -148,6 +148,8 @@ spectrafilm::DecodeOptions readOptions(
     // NaN and negatives are off; above 100 is clamped by the filter itself.
     options.chromaNoiseReduction =
         std::isfinite(chromaNoise) && chromaNoise > 0.0f ? chromaNoise : 0.0f;
+    options.lumaNoiseReduction =
+        std::isfinite(lumaNoise) && lumaNoise > 0.0f ? lumaNoise : 0.0f;
     // NaN is off; applyParityParams clamps the ranges.
     options.highlightRecovery = std::isfinite(highlightRecovery) ? highlightRecovery : 0.0f;
     options.exposureEv = std::isfinite(exposureEv) ? exposureEv : 0.0f;
@@ -626,7 +628,7 @@ JNI(jboolean, nativeReleaseCancellation)(JNIEnv*, jobject, jlong token) {
 JNI(jobject, nativeDecodeBytes)(JNIEnv* env, jobject, jbyteArray bytes,
                                 jint wbMode, jdouble temperatureK, jdouble tint,
                                 jboolean halfSize, jint maxLongEdge,
-                                jboolean hotPixels, jfloat chromaNoise, jfloat highlightRecovery, jfloat exposureEv,
+                                jboolean hotPixels, jfloat chromaNoise, jfloat lumaNoise, jfloat highlightRecovery, jfloat exposureEv,
                                 jlong cancellationToken) {
     try {
         if (bytes == nullptr) {
@@ -661,7 +663,7 @@ JNI(jobject, nativeDecodeBytes)(JNIEnv* env, jobject, jbyteArray bytes,
             reinterpret_cast<const std::uint8_t*>(input.get()),
             static_cast<std::size_t>(length),
             readOptions(wbMode, temperatureK, tint, halfSize, maxLongEdge,
-                        hotPixels, chromaNoise, highlightRecovery, exposureEv, cancellation));
+                        hotPixels, chromaNoise, lumaNoise, highlightRecovery, exposureEv, cancellation));
         if (isCancelled(cancellation) && result.ok) {
             throwCancelled(env);
             return nullptr;
@@ -681,7 +683,7 @@ JNI(jobject, nativeDecodeBuffer)(JNIEnv* env, jobject, jobject directBuffer,
                                  jint length, jint wbMode,
                                  jdouble temperatureK, jdouble tint,
                                  jboolean halfSize, jint maxLongEdge,
-                                 jboolean hotPixels, jfloat chromaNoise, jfloat highlightRecovery, jfloat exposureEv,
+                                 jboolean hotPixels, jfloat chromaNoise, jfloat lumaNoise, jfloat highlightRecovery, jfloat exposureEv,
                                  jlong cancellationToken) {
     try {
         void* address = nullptr;
@@ -697,7 +699,7 @@ JNI(jobject, nativeDecodeBuffer)(JNIEnv* env, jobject, jobject directBuffer,
             reinterpret_cast<const std::uint8_t*>(address),
             static_cast<std::size_t>(length),
             readOptions(wbMode, temperatureK, tint, halfSize, maxLongEdge,
-                        hotPixels, chromaNoise, highlightRecovery, exposureEv, cancellation));
+                        hotPixels, chromaNoise, lumaNoise, highlightRecovery, exposureEv, cancellation));
         if (isCancelled(cancellation) && result.ok) {
             throwCancelled(env);
             return nullptr;
@@ -716,7 +718,7 @@ JNI(jobject, nativeDecodeBuffer)(JNIEnv* env, jobject, jobject directBuffer,
 JNI(jobject, nativeDecodeFd)(JNIEnv* env, jobject, jint fd, jint wbMode,
                              jdouble temperatureK, jdouble tint,
                              jboolean halfSize, jint maxLongEdge,
-                             jboolean hotPixels, jfloat chromaNoise, jfloat highlightRecovery, jfloat exposureEv,
+                             jboolean hotPixels, jfloat chromaNoise, jfloat lumaNoise, jfloat highlightRecovery, jfloat exposureEv,
                              jlong cancellationToken, jint scratchFd,
                              jlong admittedBytes) {
     try {
@@ -728,7 +730,7 @@ JNI(jobject, nativeDecodeFd)(JNIEnv* env, jobject, jint fd, jint wbMode,
             return nullptr;
         }
         auto options = readOptions(wbMode, temperatureK, tint, halfSize, maxLongEdge,
-                                   hotPixels, chromaNoise, highlightRecovery, exposureEv, cancellation);
+                                   hotPixels, chromaNoise, lumaNoise, highlightRecovery, exposureEv, cancellation);
         options.inputScratchFd = scratchFd;
         options.admittedBytes = admittedBytes > 0 ? static_cast<std::uint64_t>(admittedBytes) : 0U;
         spectrafilm::DecodeResult result = spectrafilm::decodeFromFd(fd, options);

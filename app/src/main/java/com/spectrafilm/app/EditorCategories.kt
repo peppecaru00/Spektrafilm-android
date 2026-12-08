@@ -225,7 +225,7 @@ internal val CATEGORY_SECTIONS: Map<Category, List<String>> = mapOf(
     Category.LENS_BLUR to listOf("camera.lensBlurUm"),
     Category.DATE_STAMP to listOf("camera.dateStamp"),
     Category.SCANNER to listOf("scanner"),
-    Category.RAW_CLEANUP to listOf("raw.hotPixels", "raw.chromaNoise", "raw.highlightRecovery"),
+    Category.RAW_CLEANUP to listOf("raw.hotPixels", "raw.chromaNoise", "raw.lumaNoise", "raw.highlightRecovery"),
     Category.OUTPUT to listOf(
         "output.outputColorSpace", "output.savingCctfEncoding", "output.outputGamutCompress",
         "grade.gamutCompress",

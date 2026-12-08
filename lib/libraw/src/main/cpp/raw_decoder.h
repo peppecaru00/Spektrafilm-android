@@ -75,10 +75,11 @@ struct DecodeOptions {
     // Opt-in clean-up (#259), both off by default and byte-neutral when off.
     // hotPixelCorrection: replace isolated stuck photosites in a 2x2 Bayer mosaic
     // before demosaic (other layouts are left untouched).
-    // chromaNoiseReduction: 0..100, low-pass only the colour of the final image,
-    // never its luminance; the radius is a fraction of the output's long edge.
+    // chromaNoiseReduction / lumaNoiseReduction: 0..100, wavelet noise reduction of the
+    // final image's colour / luminance, at a multiple of the noise measured in the image.
     bool hotPixelCorrection = false;
     float chromaNoiseReduction = 0.0f;
+    float lumaNoiseReduction = 0.0f;
 
     // Highlight recovery, mirroring raw_file_processor.py. Both default 0 =
     // byte-neutral (LibRaw clip mode, no exposure correction).

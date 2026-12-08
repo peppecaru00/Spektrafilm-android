@@ -277,6 +277,8 @@
     <string name="editor_raw_hot_pixels_tooltip">デモザイク前に、孤立したスタックピクセルやホットピクセルを周囲の値で置き換えます。本物のハイライトはそのまま残します。</string>
     <string name="editor_raw_chroma_noise">カラーノイズ低減</string>
     <string name="editor_raw_chroma_noise_tooltip">シャドウや高感度撮影の色むらを滑らかにします。明るさと細部は保ち、色だけを和らげます。</string>
+    <string name="editor_raw_luma_noise">輝度ノイズ低減</string>
+    <string name="editor_raw_luma_noise_tooltip">明るさのざらつきを滑らかにします。強さは写真から測ったノイズに合わせるので、ノイズより明らかに強い細部は保たれます。高い値では細かい質感が柔らかくなります。</string>
     <string name="editor_sim_title">シミュレーション</string>
     <string name="editor_sim_tab_output">出力</string>
     <string name="editor_sim_film_profile">フィルムプロファイル</string>

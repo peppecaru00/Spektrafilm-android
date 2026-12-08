@@ -2998,10 +2998,9 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
     }
     mColour = phaseMs();
     if (cancellationRequested(options)) return cancellationFailure();
-    if (options.chromaNoiseReduction > 0.0f &&
-        !cleanup::reduceChromaNoise(result.rgb.data(), ow, oh,
-                                    options.chromaNoiseReduction,
-                                    options.cancelFlag)) {
+    if ((options.chromaNoiseReduction > 0.0f || options.lumaNoiseReduction > 0.0f) &&
+        !cleanup::reduceNoise(result.rgb.data(), ow, oh, options.lumaNoiseReduction,
+                              options.chromaNoiseReduction, options.cancelFlag)) {
         return cancellationFailure();
     }
 

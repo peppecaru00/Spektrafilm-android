@@ -117,6 +117,7 @@ data class RawImportUiParams(
     val rawTint: Float = 1f,
     val rawHotPixels: Boolean = false,
     val rawChromaNoise: Float = 0f,
+    val rawLumaNoise: Float = 0f,
     val rawHighlightRecovery: Float = 1f,  // LibRaw reconstruction on: the decoder keeps exposure (raw_decoder.cpp)
     val rawExposureEv: Float = 0f,
 )

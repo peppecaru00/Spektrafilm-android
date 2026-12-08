@@ -281,6 +281,8 @@
     <string name="editor_raw_hot_pixels_tooltip">Sustituye los fotositos atascados o calientes aislados por sus vecinos antes del demosaicing. No toca las luces reales.</string>
     <string name="editor_raw_chroma_noise">Reducción de ruido de color</string>
     <string name="editor_raw_chroma_noise_tooltip">Suaviza las manchas de color en las sombras y en tomas de ISO alto. Se conservan el brillo y el detalle fino; solo se suaviza el color.</string>
+    <string name="editor_raw_luma_noise">Reducción de ruido de luminancia</string>
+    <string name="editor_raw_luma_noise_tooltip">Suaviza el grano de luminosidad. La intensidad sigue el ruido medido en la foto, así que se conserva el detalle claramente por encima del ruido; los valores altos suavizan la textura fina.</string>
     <string name="editor_sim_title">Simulación</string>
     <string name="editor_sim_tab_output">Salida</string>
     <string name="editor_sim_film_profile">Perfil de película</string>

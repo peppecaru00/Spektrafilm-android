@@ -258,6 +258,13 @@ internal fun RawCleanupSection(s: ParamsState) {
             tooltip = stringResource(R.string.editor_raw_chroma_noise_tooltip),
             default = 0f,
         )
+        EnhancedSlider(
+            stringResource(R.string.editor_raw_luma_noise), s.rawLumaNoise, 0f..100f,
+            { s.rawLumaNoise = it },
+            step = 1f, decimals = 0,
+            tooltip = stringResource(R.string.editor_raw_luma_noise_tooltip),
+            default = 0f,
+        )
     }
 }
 

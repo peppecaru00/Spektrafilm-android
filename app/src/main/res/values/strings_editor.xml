@@ -351,6 +351,8 @@
     <string name="editor_raw_highlight_recovery">Highlight recovery</string>
     <string name="editor_raw_highlight_recovery_tooltip">Rebuilds clipped highlights from the channels that did not clip and rolls them off smoothly. 0 = off.</string>
     <string name="editor_raw_chroma_noise_tooltip">Smooths colour blotches in shadows and high-ISO shots. Brightness and fine detail are kept; only colour is softened.</string>
+    <string name="editor_raw_luma_noise">Luminance noise reduction</string>
+    <string name="editor_raw_luma_noise_tooltip">Smooths grain in brightness. The strength follows the noise measured in the photo, so detail clearly above the noise is kept; high values soften fine texture.</string>
 
     <!-- Simulation section (Film / Print / Scanner / Output tabs) -->
     <string name="editor_sim_title">Simulation</string>

@@ -105,7 +105,7 @@ internal fun EditorPreviewEffects(
                 tint = state.rawTint, creativeTemp = state.creativeWbTemp,
                 creativeTint = state.creativeWbTint, filmBalance = filmBalance,
                 rotationDegrees = rotation.degrees, maxEdge = fullEdge,
-                hotPixels = state.rawHotPixels, chromaNoise = state.rawChromaNoise,
+                hotPixels = state.rawHotPixels, chromaNoise = state.rawChromaNoise, lumaNoise = state.rawLumaNoise,
                 highlightRecovery = state.rawHighlightRecovery, exposureEv = state.rawExposureEv,
                 straightenDegrees = state.straightenDegrees,
                 localShadows = state.shadows, localHighlights = state.highlights, localHdr = state.hdr,
@@ -261,7 +261,7 @@ internal fun EditorPreviewEffects(
     // add a post-engine control you must add it to ALL THREE effects below.
     LaunchedEffect(snapshot, sourceUri, sourceKind, rotation,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
-        state.rawHotPixels, state.rawChromaNoise, state.rawHighlightRecovery, state.rawExposureEv,
+        state.rawHotPixels, state.rawChromaNoise, state.rawLumaNoise, state.rawHighlightRecovery, state.rawExposureEv,
         state.straightenDegrees, state.shadows, state.highlights, state.hdr,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,

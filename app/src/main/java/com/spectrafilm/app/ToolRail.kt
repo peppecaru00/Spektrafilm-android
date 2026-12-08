@@ -475,8 +475,12 @@ internal fun RailToolContent(s: ParamsState, tool: Category, onOpen: () -> Unit)
             Instrument(InstrumentKind.METER_LOW, stringResource(R.string.editor_sim_scan_black_level), s.scanBlackLevel,
                 0f..1f, { s.scanBlackLevel = it }, step = 0.005f, decimals = 3, default = d.scanBlackLevel)
         }
-        Category.RAW_CLEANUP -> Instrument(InstrumentKind.KNOB, stringResource(R.string.editor_raw_chroma_noise),
-            s.rawChromaNoise, 0f..100f, { s.rawChromaNoise = it }, step = 1f, decimals = 0, default = d.rawChromaNoise)
+        Category.RAW_CLEANUP -> Column(Modifier.width(176.dp)) {
+            Instrument(InstrumentKind.KNOB, stringResource(R.string.editor_raw_chroma_noise),
+                s.rawChromaNoise, 0f..100f, { s.rawChromaNoise = it }, step = 1f, decimals = 0, default = d.rawChromaNoise)
+            Instrument(InstrumentKind.KNOB, stringResource(R.string.editor_raw_luma_noise),
+                s.rawLumaNoise, 0f..100f, { s.rawLumaNoise = it }, step = 1f, decimals = 0, default = d.rawLumaNoise)
+        }
         Category.OUTPUT -> Column(Modifier.width(208.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val spaces = ColorSpace.entries
             IconSlider(stringResource(R.string.editor_sim_output_color_space), spaces.map(::colorSpaceShortName),

@@ -281,6 +281,8 @@
     <string name="editor_raw_hot_pixels_tooltip">Remplace les photosites bloqués ou chauds isolés par leurs voisins avant le dématriçage. Les vraies hautes lumières ne sont pas touchées.</string>
     <string name="editor_raw_chroma_noise">Réduction du bruit chromatique</string>
     <string name="editor_raw_chroma_noise_tooltip">Lisse les taches de couleur dans les ombres et les photos à ISO élevé. La luminosité et les détails fins sont conservés ; seule la couleur est adoucie.</string>
+    <string name="editor_raw_luma_noise">Réduction du bruit de luminance</string>
+    <string name="editor_raw_luma_noise_tooltip">Lisse le grain de luminosité. L\'intensité suit le bruit mesuré dans la photo : les détails nettement au-dessus du bruit sont conservés ; les valeurs élevées adoucissent les textures fines.</string>
     <string name="editor_sim_title">Simulation</string>
     <string name="editor_sim_tab_output">Sortie</string>
     <string name="editor_sim_film_profile">Profil de film</string>

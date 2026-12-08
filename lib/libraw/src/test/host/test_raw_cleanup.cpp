@@ -22,9 +22,8 @@ void check(bool ok, const char* what) {
     }
 }
 
-constexpr float kYr = 0.2880402f, kYg = 0.7118741f, kYb = 0.0000857f;
-
-float luma(const float* px) { return kYr * px[0] + kYg * px[1] + kYb * px[2]; }
+// The denoiser's own luma: chroma NR must leave it untouched.
+float luma(const float* px) { return 0.25f * px[0] + 0.5f * px[1] + 0.25f * px[2]; }
 
 void hotPixels() {
     using spectrafilm::cleanup::correctHotPixelsBayer;
@@ -115,20 +114,32 @@ double chromaVariance(const std::vector<float>& rgb) {
     return sq / static_cast<double>(n) - mean * mean;
 }
 
+double lumaVariance(const std::vector<float>& rgb) {
+    double sum = 0.0, sq = 0.0;
+    const std::size_t n = rgb.size() / 3U;
+    for (std::size_t p = 0; p < n; ++p) {
+        const float l = luma(&rgb[p * 3U]);
+        sum += l;
+        sq += static_cast<double>(l) * l;
+    }
+    const double mean = sum / static_cast<double>(n);
+    return sq / static_cast<double>(n) - mean * mean;
+}
+
 void chroma(int w, int h, const char* label) {
-    using spectrafilm::cleanup::reduceChromaNoise;
+    using spectrafilm::cleanup::reduceNoise;
     const auto original = noisyImage(w, h);
 
     auto image = original;
-    check(reduceChromaNoise(image.data(), w, h, 0.0f) && image == original,
+    check(reduceNoise(image.data(), w, h, 0.0f, 0.0f) && image == original,
           "strength 0 is an exact no-op");
-    check(reduceChromaNoise(image.data(), w, h, -5.0f) && image == original,
+    check(reduceNoise(image.data(), w, h, -5.0f, -5.0f) && image == original,
           "negative strength is a no-op");
-    check(reduceChromaNoise(image.data(), w, h, std::nanf("")) && image == original,
+    check(reduceNoise(image.data(), w, h, std::nanf(""), std::nanf("")) && image == original,
           "NaN strength is a no-op");
 
     image = original;
-    check(reduceChromaNoise(image.data(), w, h, 100.0f), label);
+    check(reduceNoise(image.data(), w, h, 0.0f, 100.0f), label);
     float worstLuma = 0.0f;
     bool finite = true;
     for (std::size_t p = 0; p < image.size() / 3U; ++p) {
@@ -142,82 +153,84 @@ void chroma(int w, int h, const char* label) {
     check(chromaVariance(image) < 0.25 * chromaVariance(original),
           "chroma NR cuts chroma noise variance by more than 4x");
 
+    image = original;
+    reduceNoise(image.data(), w, h, 100.0f, 0.0f);
+    std::printf("     luma variance %.4g -> %.4g\n", lumaVariance(original), lumaVariance(image));
+    check(lumaVariance(image) < 0.25 * lumaVariance(original),
+          "luma NR cuts luma noise variance by more than 4x");
+
     std::atomic<bool> cancel{true};
     image = original;
-    check(!reduceChromaNoise(image.data(), w, h, 100.0f, &cancel),
-          "cancelled chroma NR reports false");
+    check(!reduceNoise(image.data(), w, h, 100.0f, 100.0f, &cancel),
+          "cancelled NR reports false");
 }
 
 }  // namespace
 
-void extendedBox() {
-    using spectrafilm::cleanup::boxPassColumns;
-    using spectrafilm::cleanup::boxPassRow;
-    using spectrafilm::cleanup::boxRadiusForSigma;
-    // Three extended-box passes reach the requested sigma exactly, sub-pixel included.
-    bool exact = true;
-    for (float sigma : {0.1f, 0.3f, 0.8f, 1.0f, 1.7f, 4.2f, 9.5f}) {
-        const float r = boxRadiusForSigma(sigma);
-        constexpr int n = 401;
-        std::vector<float> x(n, 0.0f), y(n), padded;
-        x[n / 2] = 1.0f;
-        std::vector<float> column = x, scratch(n);
-        std::vector<double> sums;
-        for (int pass = 0; pass < 3; ++pass) {
-            boxPassRow(x.data(), y.data(), n, r, padded);
-            x.swap(y);
-            boxPassColumns(column.data(), scratch.data(), 1, n, r, sums);
-            column.swap(scratch);
+void edgeKept() {
+    using spectrafilm::cleanup::reduceNoise;
+    // A vertical colour step (R-G jumps by 0.5, ~9x its noise) on heavy noise: both denoisers
+    // at strength 50 must keep it sharp (no smear, no colour bleed). At 100 it spreads ~4 px,
+    // as colour edges near the threshold do in any threshold denoiser.
+    constexpr int w = 400, h = 300;
+    auto image = noisyImage(w, h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            float* px = &image[(static_cast<std::size_t>(y) * w + x) * 3U];
+            const bool right = x >= w / 2;
+            px[0] += right ? 0.35f : -0.05f;
+            px[1] += right ? -0.05f : 0.05f;
         }
-        for (int i = 0; i < n; ++i) exact &= std::fabs(x[i] - column[i]) < 1e-7f;
-        double mass = 0.0, var = 0.0;
-        for (int i = 0; i < n; ++i) {
-            mass += x[i];
-            var += x[i] * static_cast<double>(i - n / 2) * (i - n / 2);
-        }
-        exact &= std::fabs(mass - 1.0) < 1e-5 && std::fabs(std::sqrt(var) - sigma) < 1e-3;
-    }
-    check(exact, "row and column extended-box passes agree, reach sigma and keep mass");
+    reduceNoise(image.data(), w, h, 50.0f, 50.0f);
+    const auto colMean = [&](int x, int c) {
+        double s = 0.0;
+        for (int y = 0; y < h; ++y) s += image[(static_cast<std::size_t>(y) * w + x) * 3U + c];
+        return s / h;
+    };
+    // Two pixels either side of the step are already at (nearly) their side's level.
+    const double rStep = colMean(w / 2 + 2, 0) - colMean(w / 2 - 3, 0);
+    const double gStep = colMean(w / 2 + 2, 1) - colMean(w / 2 - 3, 1);
+    std::printf("     step 2 px either side: R %.3f (0.40), G %.3f (-0.10)\n", rStep, gStep);
+    check(rStep > 0.36 && gStep < -0.08, "strength-50 NR keeps a sharp colour edge");
 }
 
 void banding() {
-    using spectrafilm::cleanup::reduceChromaNoise;
-    // Banded processing must equal one whole-image pass: the halo carries every row
-    // that can influence a band's interior, and later bands read original pixels.
-    constexpr int w = 300, h = 517;
+    using spectrafilm::cleanup::reduceNoise;
+    // Tiled processing must equal one whole-image pass: the halo carries every pixel that
+    // can influence a tile's interior, and later bands read original pixels.
+    constexpr int w = 600, h = 917;
     const auto original = noisyImage(w, h);
     bool same = true;
     for (float strength : {5.0f, 40.0f, 100.0f}) {
         auto whole = original;
         auto banded = original;
-        reduceChromaNoise(whole.data(), w, h, strength, nullptr, std::size_t{1} << 30);
-        reduceChromaNoise(banded.data(), w, h, strength, nullptr, 5U * w * 40U);
+        reduceNoise(whole.data(), w, h, strength, strength, nullptr, 4096);
+        reduceNoise(banded.data(), w, h, strength, strength, nullptr, 130);
         for (std::size_t i = 0; i < whole.size(); ++i) {
             same &= std::fabs(whole[i] - banded[i]) < 2e-6f;
         }
     }
-    check(same, "banded chroma NR matches a whole-image pass");
+    check(same, "tiled NR matches a whole-image pass");
 }
 
-void scaleConsistency() {
-    using spectrafilm::cleanup::reduceChromaNoise;
-    // A low strength is a light touch at any size: no work-size step adds blur.
+void lightTouch() {
+    using spectrafilm::cleanup::reduceNoise;
     constexpr int w = 2000, h = 1300;
     const auto original = noisyImage(w, h);
     auto image = original;
-    reduceChromaNoise(image.data(), w, h, 1.0f);
+    reduceNoise(image.data(), w, h, 1.0f, 1.0f);
     const double kept = chromaVariance(image) / chromaVariance(original);
     std::printf("     strength 1 on %dx%d keeps %.3f of chroma variance\n", w, h, kept);
-    check(kept > 0.9, "strength 1 on a large frame keeps over 90% of chroma variance");
+    check(kept > 0.9, "strength 1 keeps over 90% of chroma variance");
 }
 
 int main() {
-    extendedBox();
     banding();
-    scaleConsistency();
+    edgeKept();
+    lightTouch();
     hotPixels();
-    chroma(640, 427, "chroma NR on a preview-sized frame");
-    chroma(2000, 1300, "chroma NR on a frame larger than one band");
+    chroma(640, 427, "NR on a preview-sized frame");
+    chroma(2000, 1300, "NR on a frame larger than one band");
     if (failures != 0) {
         std::printf("%d failure(s)\n", failures);
         return EXIT_FAILURE;

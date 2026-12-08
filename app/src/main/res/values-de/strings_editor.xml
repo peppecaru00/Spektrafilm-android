@@ -279,6 +279,8 @@
     <string name="editor_raw_hot_pixels_tooltip">Ersetzt vereinzelte hängende oder heiße Fotodioden vor dem Demosaicing durch ihre Nachbarn. Echte Lichter bleiben unberührt.</string>
     <string name="editor_raw_chroma_noise">Farbrauschen reduzieren</string>
     <string name="editor_raw_chroma_noise_tooltip">Glättet Farbflecken in Tiefen und High-ISO-Aufnahmen. Helligkeit und feine Details bleiben erhalten; nur die Farbe wird geglättet.</string>
+    <string name="editor_raw_luma_noise">Luminanzrauschen reduzieren</string>
+    <string name="editor_raw_luma_noise_tooltip">Glättet das Helligkeitsrauschen. Die Stärke richtet sich nach dem im Foto gemessenen Rauschen, deutlich darüber liegende Details bleiben erhalten; hohe Werte glätten feine Texturen.</string>
     <string name="editor_sim_title">Simulation</string>
     <string name="editor_sim_tab_output">Ausgabe</string>
     <string name="editor_sim_film_profile">Filmprofil</string>

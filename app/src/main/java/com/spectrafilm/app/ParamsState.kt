@@ -120,6 +120,7 @@ class ParamsState {
     // OFF so an existing recipe decodes to exactly the bytes it always did.
     var rawHotPixels by rawImportGroup.field({ it.rawHotPixels }) { copy(rawHotPixels = it) }
     var rawChromaNoise by rawImportGroup.field({ it.rawChromaNoise }) { copy(rawChromaNoise = it) }
+    var rawLumaNoise by rawImportGroup.field({ it.rawLumaNoise }) { copy(rawLumaNoise = it) }
     // RAW highlight recovery + pre-demosaic exposure (desktop raw_file_processor). Default 0 = unchanged decode.
     var rawHighlightRecovery by rawImportGroup.field({ it.rawHighlightRecovery }) { copy(rawHighlightRecovery = it) }
     var rawExposureEv by rawImportGroup.field({ it.rawExposureEv }) { copy(rawExposureEv = it) }

@@ -381,6 +381,7 @@ object Presets {
             put("tint", s.rawTint.toDouble())
             put("hotPixels", s.rawHotPixels)
             put("chromaNoise", s.rawChromaNoise.toDouble())
+            put("lumaNoise", s.rawLumaNoise.toDouble())
             put("highlightRecovery", s.rawHighlightRecovery.toDouble())
             put("exposureEv", s.rawExposureEv.toDouble())
         })
@@ -628,6 +629,7 @@ object Presets {
             s.rawTint = r.f("tint", s.rawTint)
             s.rawHotPixels = r.optBoolean("hotPixels", s.rawHotPixels)
             s.rawChromaNoise = r.f("chromaNoise", s.rawChromaNoise).coerceIn(0f, 100f)
+            s.rawLumaNoise = r.f("lumaNoise", s.rawLumaNoise).coerceIn(0f, 100f)
             s.rawHighlightRecovery = r.f("highlightRecovery", s.rawHighlightRecovery).coerceIn(0f, 1f)
             s.rawExposureEv = r.f("exposureEv", s.rawExposureEv).coerceIn(-2f, 3f)
         }
