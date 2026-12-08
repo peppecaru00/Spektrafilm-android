@@ -42,14 +42,14 @@ class SensorProbeActivity : Activity() {
         }
         handler.post { runCatching { probe(x.getStringExtra("id") ?: "0", x.getStringExtra("phys"),
             x.getIntExtra("w", 8160), x.getIntExtra("h", 6128), x.getIntExtra("fmt", ImageFormat.RAW10),
-            x.getIntExtra("op", 0x8009), x.getStringExtra("tags").orEmpty(), x.getBooleanExtra("list", false), x.getIntExtra("pixelMode", -1), x.getLongExtra("usage", -1L), x.getStringExtra("sess").orEmpty(), x.getBooleanExtra("yuv", false), x.getStringExtra("mode").orEmpty())
+            x.getIntExtra("op", 0x8009), x.getStringExtra("tags").orEmpty(), x.getBooleanExtra("list", false), x.getIntExtra("pixelMode", -1), x.getLongExtra("usage", -1L), x.getStringExtra("sess").orEmpty(), x.getBooleanExtra("yuv", false), x.getStringExtra("mode").orEmpty(), x.getIntExtra("raws", 1))
         }.onFailure { log("FAILED ${it}"); finish() } }
     }
 
     private fun log(s: String) = Log.i("SFPROBE", s)
 
     @SuppressLint("MissingPermission")
-    private fun probe(id: String, phys: String?, w: Int, h: Int, fmt: Int, op: Int, tags: String, list: Boolean, pixelMode: Int, usage: Long, sess: String, yuv: Boolean, mode: String) {
+    private fun probe(id: String, phys: String?, w: Int, h: Int, fmt: Int, op: Int, tags: String, list: Boolean, pixelMode: Int, usage: Long, sess: String, yuv: Boolean, mode: String, raws: Int = 1) {
         val m = getSystemService(CameraManager::class.java)
         if (list) {
             for (cid in m.cameraIdList) {
@@ -67,19 +67,40 @@ class SensorProbeActivity : Activity() {
             for (cid in m.cameraIdList) log("modes $cid: ${runCatching { m.getCameraCharacteristics(cid).get(tableKey)?.toList() }.getOrElse { it.toString() }}")
             val c2 = m.getCameraCharacteristics(if (id == "0") "2" else id)
             log("session keys: ${c2.availableSessionKeys.map { it.name }}")
-            c2.availableCaptureRequestKeys.map { it.name }.filter { Regex("(?i)sensor|mode|dcg|hdr|oplus|quad|bin|size").containsMatchIn(it) && !it.startsWith("android.") }
+            val rx = Regex("(?i)sensor|mode|dcg|hdr|oplus|quad|bin|size|raw|stagger|exp|gain|lcg|hcg|frame|rdi")
+            c2.availableSessionKeys.map { it.name }.chunked(6).forEach { log("session keys: $it") }
+            c2.availableCaptureRequestKeys.map { it.name }.filter { rx.containsMatchIn(it) && !it.startsWith("android.") }
                 .chunked(8).forEach { log("request keys: $it") }
+            c2.availableCaptureResultKeys.map { it.name }.filter { rx.containsMatchIn(it) && !it.startsWith("android.") }
+                .chunked(8).forEach { log("result keys: $it") }
+            for (k in c2.keys.filter { rx.containsMatchIn(it.name) && !it.name.startsWith("android.") }) {
+                val v = runCatching { c2.get(k).let { v -> when (v) { is IntArray -> v.toList().take(64); is ByteArray -> v.toList().take(64); is LongArray -> v.toList().take(64); is FloatArray -> v.toList().take(64); else -> v } } }.getOrElse { it.toString() }
+                log("char ${k.name} = $v")
+            }
             finish(); return
         }
         val reader = if (usage < 0) ImageReader.newInstance(w, h, fmt, 2) else ImageReader.newInstance(w, h, fmt, 2, usage)
+        // raws=2: a second identical RAW output, in case the HAL routes the other DCG branch there.
+        val reader2 = if (raws < 2) null else if (usage < 0) ImageReader.newInstance(w, h, fmt, 2) else ImageReader.newInstance(w, h, fmt, 2, usage)
         val c = m.getCameraCharacteristics(id)
         val keys = c.availableCaptureRequestKeys.associateBy { it.name }
         m.openCamera(id, object : CameraDevice.StateCallback() {
             override fun onOpened(d: CameraDevice) {
                 log("opened $id, configuring op=0x${op.toString(16)} fmt=$fmt ${w}x$h phys=$phys pixelMode=$pixelMode usage=0x${usage.toString(16)}")
-                val yuvReader = ImageReader.newInstance(1920, 1440, ImageFormat.YUV_420_888, 3).apply {
-                    setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, handler)
-                }
+                // mode=saveyuv: after the preview has run, save one processed frame (Y plane) and stop.
+                var wantYuv = false
+                val yuvReader = ImageReader.newInstance(1920, 1440, ImageFormat.YUV_420_888, 3)
+                yuvReader.setOnImageAvailableListener({ r ->
+                    val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                    if (!wantYuv) { img.close(); return@setOnImageAvailableListener }
+                    wantYuv = false
+                    val pl = img.planes[0]
+                    val bytes = ByteArray(pl.buffer.remaining()).also { pl.buffer.get(it) }
+                    val f = File(getExternalFilesDir(null), "probe_y_${img.width}x${img.height}_rs${pl.rowStride}.bin")
+                    f.writeBytes(bytes)
+                    log("yuv frame ${img.width}x${img.height} rowStride=${pl.rowStride} -> $f")
+                    img.close(); d.close(); finish()
+                }, handler)
                 val out = OutputConfiguration(reader.surface).apply { if (phys != null) setPhysicalCameraId(phys); if (pixelMode >= 0) addSensorPixelModeUsed(pixelMode) }
                 fun applyTags(b: CaptureRequest.Builder, spec: String) {
                     for (t in spec.split(',').filter { it.contains('=') }) {
@@ -91,29 +112,35 @@ class SensorProbeActivity : Activity() {
                     }
                 }
                 val sessionParams = d.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply { applyTags(this, sess) }.build()
-                val cfg = SessionConfiguration(op, if (yuv) listOf(out, OutputConfiguration(yuvReader.surface)) else listOf(out), exec, object : CameraCaptureSession.StateCallback() {
+                val outs = listOf(out) + listOfNotNull(reader2?.let { OutputConfiguration(it.surface) }) + (if (yuv) listOf(OutputConfiguration(yuvReader.surface)) else emptyList())
+                val cfg = SessionConfiguration(op, outs, exec, object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(s: CameraCaptureSession) {
                         log("configured")
                         val b = d.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                             addTarget(reader.surface)
+                            reader2?.let { addTarget(it.surface) }
                             if (pixelMode >= 0) set(CaptureRequest.SENSOR_PIXEL_MODE, pixelMode)
                         }
                         applyTags(b, tags)
-                        reader.setOnImageAvailableListener({ r ->
+                        var pending = raws.coerceIn(1, 2)
+                        for ((i, rd) in listOfNotNull(reader, reader2).withIndex()) rd.setOnImageAvailableListener({ r ->
                             val img = r.acquireNextImage()
                             val pl = img.planes[0]
                             val buf = pl.buffer
                             val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
-                            val f = File(getExternalFilesDir(null), "probe_${img.width}x${img.height}_f${img.format}_rs${pl.rowStride}.bin")
+                            val tag = if (i == 0) "" else "B"
+                            val f = File(getExternalFilesDir(null), "probe${tag}_${img.width}x${img.height}_f${img.format}_rs${pl.rowStride}.bin")
                             f.writeBytes(bytes)
-                            log("frame ${img.width}x${img.height} fmt=${img.format} rowStride=${pl.rowStride} bytes=${bytes.size} -> $f")
-                            img.close(); s.close(); d.close(); finish()
+                            log("frame$tag ${img.width}x${img.height} fmt=${img.format} rowStride=${pl.rowStride} ts=${img.timestamp} bytes=${bytes.size} -> $f")
+                            img.close()
+                            if (--pending == 0) { s.close(); d.close(); finish() }
                         }, handler)
                         if (yuv) {
                             val pv = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(yuvReader.surface); applyTags(this, tags) }
                             s.setRepeatingRequest(pv.build(), null, handler)
                             Thread.sleep(1500)
                             log("preview ran 1.5 s, capturing (mode=$mode)")
+                            if (mode == "saveyuv") { wantYuv = true; return }
                             if (mode == "repeat") {
                                 // The OEM layer aborts in WaitPendingBuffer on a RAW-only still request;
                                 // asking for RAW in the repeating request keeps its buffer accounting happy.
