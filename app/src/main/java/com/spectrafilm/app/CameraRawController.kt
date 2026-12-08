@@ -152,8 +152,10 @@ class CameraRawController(private val context: Context) {
     /** The viewfinder's look, written into each DNG ([CameraLookTag]); null for none. */
     @Volatile var lookId: String? = null
         set(v) { if (field != v) { field = v; handler.post { repeat() } } }
-    /** RAW frames merged into each shot; 1 shoots a single DNG. */
-    @Volatile var burstFrames = 1
+    /** RAW frames merged into each shot; 1 shoots a single DNG, [BURST_AUTO] picks by the light ([autoBurstFrames]). */
+    @Volatile var burstFrames = BURST_AUTO
+    /** Frames the last shot took (Auto's pick). */
+    val shotFrames = MutableStateFlow(1)
     /** Darken bursts for clipped highlights (even in full manual); off = shoot as set. */
     @Volatile var protectHighlights = true
     /** Bursts bracket: short frames for the highlights, long ones for the shadows. */
@@ -617,9 +619,14 @@ class CameraRawController(private val context: Context) {
         val preview = previewSurface ?: return dropPlaceholders(id)
         busy.value = true
         val hr = if (hiRes) hiResMode.value else null
-        val n = burstFrames.coerceIn(1, if (hr != null) MAX_HR_BURST else MAX_BURST)
+        val frames = if (burstFrames == BURST_AUTO) {
+            autoBurstFrames(settings.iso ?: live.value.iso, settings.exposureNs ?: live.value.exposureNs)
+        } else burstFrames
+        val max = if (hr != null) MAX_HR_BURST else MAX_BURST
+        val n = frames.coerceIn(1, max)
+        shotFrames.value = n
         if (n > 1 || hr != null) {
-            captureBurst(d, s, c, reader, stillRequest(d, c, reader.surface, preview), n, hr)
+            captureBurst(d, s, c, reader, stillRequest(d, c, reader.surface, preview), n, hr, if (burstFrames == BURST_AUTO) max else n)
             return
         }
         val b = stillRequest(d, c, reader.surface, preview)
@@ -656,12 +663,15 @@ class CameraRawController(private val context: Context) {
      * every frame matches), then merged off the camera thread into one DNG. In auto exposure
      * (unless [protectHighlights] is off) one RAW probe frame first meters the clipped highlights, and the burst is darkened for
      * them (ISO first, same light gathered, then shutter); the merge pays the noise back.
+     * Auto ([autoMax] > [frames]) adds frames, up to [autoMax], until they buy the full darkening.
      */
     private fun captureBurst(
-        d: CameraDevice, s: CameraCaptureSession, c: CameraCharacteristics, reader: ImageReader, b: CaptureRequest.Builder, n: Int,
+        d: CameraDevice, s: CameraCaptureSession, c: CameraCharacteristics, reader: ImageReader, b: CaptureRequest.Builder, frames: Int,
         /** Shoot the frames in this full-resolution mode (the metering probe stays binned). */
         hr: HiResMode? = null,
+        autoMax: Int = frames,
     ) {
+        var n = frames
         val now = live.value
         val iso0 = settings.iso ?: now.iso.takeIf { it > 0 } ?: 100
         val exposure0 = settings.exposureNs ?: now.exposureNs.takeIf { it > 0 } ?: 16_666_666L
@@ -724,6 +734,8 @@ class CameraRawController(private val context: Context) {
             val white = c.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL) ?: 1023
             val clipped = try { rawClippedFraction(img, white) } finally { img.close() }
             if (bracket) { fireBracket(clipped); return@setOnImageAvailableListener }
+            n = framesForHighlights(clipped, n, autoMax)
+            shotFrames.value = n
             val (iso, exposure) = darker(highlightProtectionEv(clipped, n))
             fire(iso, exposure)
         }, handler)
@@ -1303,6 +1315,8 @@ class CameraRawController(private val context: Context) {
         const val MAX_BURST = 12
         /** Most full-resolution frames per shot: each is ~100 MB of native memory until merged. */
         const val MAX_HR_BURST = 6
+        /** [burstFrames] value: choose the count from the light. */
+        const val BURST_AUTO = 0
         private val SRGB_DECODE = FloatArray(256) {
             val c = it / 255f
             if (c <= 0.04045f) c / 12.92f else Math.pow((c + 0.055) / 1.055, 2.4).toFloat()
@@ -1342,4 +1356,26 @@ internal fun bracketPlan(clipped: Float, frames: Int, protect: Boolean, exposure
     val longNs = minOf(exposureNs * 4.0, maxOf(exposureNs.toDouble(), longCapNs.toDouble()))
     val longEv = minOf(log2(longNs / exposureNs), 6 - shortEv).coerceAtLeast(0.0)
     return BracketPlan(shortEv, longEv, (frames / 3).coerceAtLeast(1))
+}
+
+/**
+ * Auto burst: more frames the less light (higher [iso]), within ~2 s of shutter in all.
+ * shortcut: thresholds from the 2026-12-08 merge test (8 frames = ~1.7 EV cleaner at ISO
+ * 2500-12800), not tuned per lens; refine with a per-lens noise target if needed.
+ */
+internal fun autoBurstFrames(iso: Int, exposureNs: Long): Int {
+    val n = when {
+        iso < 400 -> 3
+        iso < 1600 -> 4
+        iso < 3200 -> 6
+        iso < 6400 -> 8
+        else -> 12
+    }
+    return n.coerceAtMost(maxOf(3, (2_000_000_000L / exposureNs.coerceAtLeast(1)).toInt()))
+}
+
+/** The fewest frames from [frames] up to [max] that buy the darkening [max] frames would for [clipped]. */
+internal fun framesForHighlights(clipped: Float, frames: Int, max: Int): Int {
+    val full = highlightProtectionEv(clipped, max)
+    return (frames..max).firstOrNull { highlightProtectionEv(clipped, it) >= full } ?: frames
 }

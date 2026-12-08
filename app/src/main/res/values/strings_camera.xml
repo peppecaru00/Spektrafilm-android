@@ -16,6 +16,7 @@
     <string name="camera_edit_shot">Edit</string>
     <string name="camera_burst">Burst merge</string>
     <string name="camera_burst_single">Single RAW</string>
+    <string name="camera_burst_auto">Auto by light (now %1$d frames)</string>
     <string name="camera_burst_frames">Merge %1$d RAW frames</string>
     <string name="camera_burst_label_single">single</string>
     <string name="camera_burst_label_merge">merge</string>

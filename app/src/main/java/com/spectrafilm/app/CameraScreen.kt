@@ -149,12 +149,13 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
     val lastShot by controller.lastShot.collectAsState()
     var settings by remember { mutableStateOf(ManualSettings()) }
     var control by rememberSaveable { mutableStateOf(CamControl.SHUTTER) }
-    var burst by rememberSaveable { mutableIntStateOf(1) }
+    var burst by rememberSaveable { mutableIntStateOf(CameraRawController.BURST_AUTO) }
     LaunchedEffect(burst) { controller.burstFrames = burst }
     var bracket by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(bracket) { controller.bracketed = bracket }
     val overEv by controller.overexposeEv.collectAsState()
     val merging by controller.merging.collectAsState()
+    val shotFrames by controller.shotFrames.collectAsState()
     val underEv by controller.underexposeEv.collectAsState()
     var protect by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(protect) { controller.protectHighlights = protect }
@@ -339,7 +340,7 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                 }
                 if (merging) {
                     Text(
-                        stringResource(R.string.camera_burst_merging, burst) + when {
+                        stringResource(R.string.camera_burst_merging, shotFrames) + when {
                             overEv > 0f && underEv >= 0.05f -> "  −%.1f / +%.1f EV".format(underEv, overEv)
                             overEv > 0f -> "  +%.1f EV".format(overEv)
                             underEv > 0f -> "  −%.1f EV".format(underEv)
@@ -409,7 +410,8 @@ private fun CameraContent(onBack: () -> Unit, onOpenShot: (android.net.Uri) -> U
                         // Capturing (frames coming in) or merging them.
                         if (busy || merging) SpectraLoadingIndicator(Modifier.size(48.dp), color = colors.onPrimary)
                     }
-                    BurstButton(burst, { burst = it }, bracket, { bracket = it }, Modifier.size(56.dp).align(Alignment.CenterEnd))
+                    val autoFrames = autoBurstFrames(settings.iso ?: live.iso, settings.exposureNs ?: live.exposureNs)
+                    BurstButton(burst, autoFrames, { burst = it }, bracket, { bracket = it }, Modifier.size(56.dp).align(Alignment.CenterEnd))
                 }
                 // Look for the viewfinder.
                 Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
@@ -555,8 +557,12 @@ private fun ExposureRow(
 
 /** How many RAW frames each shot merges: tap for the menu. */
 @Composable
-private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, bracket: Boolean, onBracket: (Boolean) -> Unit, modifier: Modifier) {
+private fun BurstButton(
+    choice: Int, autoFrames: Int, onSelect: (Int) -> Unit, bracket: Boolean, onBracket: (Boolean) -> Unit, modifier: Modifier,
+) {
     var open by remember { mutableStateOf(false) }
+    val auto = choice == CameraRawController.BURST_AUTO
+    val frames = if (auto) autoFrames else choice
     val desc = stringResource(R.string.camera_burst)
     Box(modifier) {
         Column(
@@ -570,7 +576,7 @@ private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, bracket: Boolean, 
             verticalArrangement = Arrangement.Center,
         ) {
             val fg = if (frames > 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-            Text("${frames}×", color = fg, style = MaterialTheme.typography.titleMedium)
+            Text(if (auto) "A ${frames}×" else "${frames}×", color = fg, style = MaterialTheme.typography.titleMedium)
             Text(
                 stringResource(when {
                     frames > 1 && bracket -> R.string.camera_burst_label_bracket
@@ -581,13 +587,18 @@ private fun BurstButton(frames: Int, onSelect: (Int) -> Unit, bracket: Boolean, 
             )
         }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(stringResource(R.string.camera_burst_auto, autoFrames)) },
+                onClick = { onSelect(CameraRawController.BURST_AUTO); open = false },
+                trailingIcon = if (auto) ({ Icon(MaterialSymbols.Check, contentDescription = null) }) else null,
+            )
             BURST_OPTIONS.forEach { n ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = {
                         Text(if (n == 1) stringResource(R.string.camera_burst_single) else stringResource(R.string.camera_burst_frames, n))
                     },
                     onClick = { onSelect(n); open = false },
-                    trailingIcon = if (n == frames) ({ Icon(MaterialSymbols.Check, contentDescription = null) }) else null,
+                    trailingIcon = if (!auto && n == frames) ({ Icon(MaterialSymbols.Check, contentDescription = null) }) else null,
                 )
             }
             // Bracketing needs a short and a long group: from 3 frames up.
