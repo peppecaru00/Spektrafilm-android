@@ -92,9 +92,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_RawUnpack_nati
     return JNI_TRUE;
 }
 
-/** Quad-Bayer [src] to Bayer [dst] (both dense 16-bit, w x h); [cfa] 4 colour indices, [gain] 3, [black] 4. */
+/** Quad-Bayer [src] to Bayer [dst] (both dense 16-bit, w x h); [cfa] 4 colour indices, [gain] 3, [black] 4, [white] the clip level. */
 extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_RawUnpack_nativeRemosaicQuad(
-        JNIEnv* env, jclass, jobject src, jint w, jint h, jintArray cfa, jfloatArray gain, jfloatArray black, jobject dst) {
+        JNIEnv* env, jclass, jobject src, jint w, jint h, jintArray cfa, jfloatArray gain, jfloatArray black, jfloat white, jobject dst) {
     auto* s = static_cast<const uint16_t*>(env->GetDirectBufferAddress(src));
     auto* d = static_cast<uint16_t*>(env->GetDirectBufferAddress(dst));
     const jlong need = static_cast<jlong>(w) * h * 2;
@@ -107,7 +107,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_RawUnpack_nati
     env->GetFloatArrayRegion(black, 0, 4, b);
     for (jint v : c) if (v < 0 || v > 2) return JNI_FALSE;
     const int ci[4] = {c[0], c[1], c[2], c[3]};
-    sfraw::remosaicQuad(s, w, h, ci, g, b, d);
+    sfraw::remosaicQuad(s, w, h, ci, g, b, white, d);
     return JNI_TRUE;
 }
 

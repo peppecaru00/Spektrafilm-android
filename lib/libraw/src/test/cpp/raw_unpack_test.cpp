@@ -1,6 +1,8 @@
 // Host test for raw_unpack.h:  g++ -O2 -std=c++17 -I../../main/cpp raw_unpack_test.cpp && ./a.out
 // RAW10 round trip, and the quad-Bayer remosaic against the Bayer frame of the same scene: it
-// must beat what the binned 12 MP frame can give at that size (each quad block's mean).
+// must beat what the binned 12 MP frame can give at that size (each quad block's mean), beat
+// the per-colour interpolation (remosaicNear) clearly on grey edges and fine lines, and never
+// push a pixel next to a clipped highlight above white.
 #include "raw_unpack.h"
 #include <cassert>
 #include <cstdio>
@@ -45,7 +47,7 @@ int main() {
             quadRaw[y * W + x] = static_cast<uint16_t>(std::clamp(scene(y, x, qc) + n, 0.0f, 1023.0f));
             truth[y * W + x] = static_cast<uint16_t>(scene(y, x, bc));
         }
-    sfraw::remosaicQuad(quadRaw.data(), W, H, cfa, gain, black, out.data());
+    sfraw::remosaicQuad(quadRaw.data(), W, H, cfa, gain, black, 1023, out.data());
     // Baseline: the binned frame (each quad block's mean, that colour) at the Bayer site.
     double eR = 0, eB = 0;
     int n = 0;
@@ -64,5 +66,54 @@ int main() {
     const double rmsR = std::sqrt(eR / n), rmsB = std::sqrt(eB / n);
     std::fprintf(stderr, "remosaic rms %.1f vs binned %.1f (ratio %.2f)\n", rmsR, rmsB, rmsR / rmsB);
     assert(rmsR < 0.8 * rmsB);
+
+    // Grey slanted edges and fine lines (a sharp lens on a 50 MP sensor), white-balanced grey.
+    {
+        auto grey = [](int y, int x) {
+            const double t = x * std::sin(0.09) + y * std::cos(0.09);
+            double v = std::fmod(t, 40.0) < 20 ? 700 : 120;                                    // slanted edges
+            if (y > 200) v = std::sin(2 * 3.14159265358979 * (x * 0.95 + y * 0.31) / 3.2) > 0 ? 650 : 150;  // fine lines
+            return v;
+        };
+        std::vector<uint16_t> q(W * H), t(W * H), o(W * H), near(W * H);
+        std::mt19937 rng2(7);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const int qc = cfa[((y >> 1) & 1) * 2 + ((x >> 1) & 1)], bc = cfa[(y & 1) * 2 + (x & 1)];
+                const float n = std::normal_distribution<float>(0, 2)(rng2);
+                q[y * W + x] = static_cast<uint16_t>(std::clamp(static_cast<float>(grey(y, x)) / gain[qc] + 64 + n, 0.0f, 1023.0f));
+                t[y * W + x] = static_cast<uint16_t>(grey(y, x) / gain[bc] + 64);
+            }
+        sfraw::remosaicQuad(q.data(), W, H, cfa, gain, black, 1023, o.data());
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                near[y * W + x] = static_cast<uint16_t>(std::lround(sfraw::remosaicNear(q.data(), W, H, y, x, cfa, gain, black)));
+        double eNew = 0, eOld = 0;
+        int m = 0;
+        for (int y = 8; y < H - 8; ++y)
+            for (int x = 8; x < W - 8; ++x) {
+                const size_t i = static_cast<size_t>(y) * W + x;
+                if (cfa[(y & 1) * 2 + (x & 1)] == cfa[((y >> 1) & 1) * 2 + ((x >> 1) & 1)]) continue;  // kept as is
+                eNew += (o[i] - t[i]) * double(o[i] - t[i]);
+                eOld += (near[i] - t[i]) * double(near[i] - t[i]);
+                ++m;
+            }
+        const double rNew = std::sqrt(eNew / m), rOld = std::sqrt(eOld / m);
+        std::fprintf(stderr, "grey edges+lines: rms %.1f vs per-colour %.1f (ratio %.2f)\n", rNew, rOld, rNew / rOld);
+        assert(rNew < 0.75 * rOld);
+    }
+    // A clipped highlight: nothing around it goes above white, and the clipped block stays clipped.
+    {
+        std::vector<uint16_t> q(W * H, 300), o(W * H);
+        for (int y = 100; y < 140; ++y)
+            for (int x = 200; x < 260; ++x) q[y * W + x] = 1023;
+        sfraw::remosaicQuad(q.data(), W, H, cfa, gain, black, 1023, o.data());
+        int over = 0, inside = 0;
+        for (int i = 0; i < W * H; ++i) over += o[i] > 1023;
+        for (int y = 104; y < 136; ++y)
+            for (int x = 204; x < 256; ++x) inside += o[y * W + x] < 1023;
+        std::fprintf(stderr, "clip: %d px above white, %d unclipped inside the highlight\n", over, inside);
+        assert(over == 0 && inside == 0);
+    }
     std::puts("ok");
 }

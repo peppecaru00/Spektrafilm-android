@@ -17,10 +17,11 @@ object RawUnpack {
 
     /**
      * Quad-Bayer [src] (each colour a 2x2 block) to Bayer [dst], both dense 16-bit. [cfa] is the
-     * colour (0 R, 1 G, 2 B) at (y&1)*2+(x&1); [gain] the white balance per colour; [black] per position.
+     * colour (0 R, 1 G, 2 B) at (y&1)*2+(x&1); [gain] the white balance per colour; [black] per position;
+     * [white] the clip level (pixels next to a clipped one get no invented colour).
      */
-    fun remosaicQuad(src: ByteBuffer, width: Int, height: Int, cfa: IntArray, gain: FloatArray, black: FloatArray, dst: ByteBuffer): Boolean =
-        nativeRemosaicQuad(src, width, height, cfa, gain, black, dst)
+    fun remosaicQuad(src: ByteBuffer, width: Int, height: Int, cfa: IntArray, gain: FloatArray, black: FloatArray, white: Float, dst: ByteBuffer): Boolean =
+        nativeRemosaicQuad(src, width, height, cfa, gain, black, white, dst)
 
     /** A zeroed native-order direct buffer of [bytes] outside the Java heap; null when out of memory. Free it with [free]. */
     fun alloc(bytes: Long): ByteBuffer? = nativeAlloc(bytes)?.order(java.nio.ByteOrder.nativeOrder())
@@ -31,5 +32,5 @@ object RawUnpack {
     private external fun nativeAlloc(bytes: Long): ByteBuffer?
     private external fun nativeFree(buf: ByteBuffer)
     private external fun nativeUnpackRaw10(src: ByteBuffer, rowStride: Int, width: Int, height: Int, dst: ByteBuffer): Boolean
-    private external fun nativeRemosaicQuad(src: ByteBuffer, width: Int, height: Int, cfa: IntArray, gain: FloatArray, black: FloatArray, dst: ByteBuffer): Boolean
+    private external fun nativeRemosaicQuad(src: ByteBuffer, width: Int, height: Int, cfa: IntArray, gain: FloatArray, black: FloatArray, white: Float, dst: ByteBuffer): Boolean
 }
