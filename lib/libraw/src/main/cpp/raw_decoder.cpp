@@ -2926,9 +2926,12 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
         const float b = raw.imgdata.color.dng_levels.baseline_exposure;
         if (std::isfinite(b) && b > 0.0f && b <= 4.0f) baselineGain = std::exp2(b);
     }
+    // LibRaw's exp_shift stops at -2..+3 EV; the rest of the user's exposure is a plain gain here.
+    const float ev = options.exposureEv;
+    const float exposureResidualGain = std::exp2(ev - std::clamp(ev, -2.0f, 3.0f));
     const float processedScale = (image->bits == 16
         ? (1.0f / 65535.0f)
-        : (1.0f / 255.0f)) * highlightGain * baselineGain;
+        : (1.0f / 255.0f)) * highlightGain * baselineGain * exposureResidualGain;
 
     // Cap the longest edge to options.maxLongEdge (proxy bound) DURING the uint16->float
     // copy: subsample img->data straight into the final-sized buffer so we never hold a

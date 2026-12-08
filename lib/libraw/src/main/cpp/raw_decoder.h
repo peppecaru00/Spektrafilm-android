@@ -85,8 +85,8 @@ struct DecodeOptions {
     // byte-neutral (LibRaw clip mode, no exposure correction).
     // highlightRecovery 0..1: >0 selects LibRaw highlight reconstruction
     // (rawpy ReconstructDefault = 5) and sets exp_preser to the value.
-    // exposureEv: pre-demosaic exp_shift = 2^ev, clamped to LibRaw's
-    // usable -2..+3 EV; darkening makes room for reconstructed highlights.
+    // exposureEv: pre-demosaic exp_shift = 2^ev within LibRaw's usable -2..+3 EV
+    // (darkening makes room for reconstructed highlights); beyond that, a float gain.
     float highlightRecovery = 0.0f;
     float exposureEv = 0.0f;
 

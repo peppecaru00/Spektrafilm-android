@@ -631,7 +631,7 @@ object Presets {
             s.rawChromaNoise = r.f("chromaNoise", s.rawChromaNoise).coerceIn(0f, 100f)
             s.rawLumaNoise = r.f("lumaNoise", s.rawLumaNoise).coerceIn(0f, 100f)
             s.rawHighlightRecovery = r.f("highlightRecovery", s.rawHighlightRecovery).coerceIn(0f, 1f)
-            s.rawExposureEv = r.f("exposureEv", s.rawExposureEv).coerceIn(-2f, 3f)
+            s.rawExposureEv = r.f("exposureEv", s.rawExposureEv).coerceIn(-5f, 5f)
         }
 
         o.optJSONObject("creativeWb")?.let { c ->

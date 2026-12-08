@@ -374,7 +374,7 @@ internal fun SimulationSection(
                 )
                 if (visibility.isRaw) {
                     EnhancedSlider(
-                        stringResource(R.string.editor_raw_exposure), s.rawExposureEv, -2f..3f,
+                        stringResource(R.string.editor_raw_exposure), s.rawExposureEv, -5f..5f,
                         { s.rawExposureEv = it },
                         step = 0.1f, decimals = 1,
                         tooltip = stringResource(R.string.editor_raw_exposure_tooltip),
