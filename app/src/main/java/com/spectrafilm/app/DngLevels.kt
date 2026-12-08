@@ -9,11 +9,44 @@
  */
 package com.spectrafilm.app
 
+import android.os.Build
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** A DNG NoiseProfile averaged over channels (variance = [s]·x + [o], x in 0..1) and its BaselineExposure. */
 internal data class DngNoise(val s: Double, val o: Double, val baselineEv: Double)
+
+/** Divisors of a NoiseProfile's shot ([s]) and read ([o]) variance terms. */
+internal data class NoiseCalibration(val s: Double, val o: Double) {
+    companion object {
+        val NONE = NoiseCalibration(1.0, 1.0)
+
+        // shortcut: measured on the Find X9 Ultra only (2026-12-08, single frames, ISO 2500-12800:
+        // flat-block noise fitted to S*x + O). The camera overstates its noise, the read term most,
+        // and Lightroom and Capture One scale their noise reduction from it. Main: S 2.1x, O 5.6-12x
+        // (varies with ISO, the lowest kept). 3x and ultra-wide from dim scenes, the periscope from
+        // its overall ratio (~1.3x sigma): rounded down, the side that leaves noise reduction
+        // slightly strong. Add other phones as measured.
+        internal val x9Ultra = mapOf(
+            "2" to NoiseCalibration(2.1, 5.0),   // main
+            "3" to NoiseCalibration(1.1, 1.1),   // ultra-wide
+            "4" to NoiseCalibration(1.75, 1.8),  // 3x
+            "5" to NoiseCalibration(1.5, 1.5),   // periscope
+        )
+
+        private fun table(): Map<String, NoiseCalibration> =
+            if (Build.MANUFACTURER.equals("OPPO", ignoreCase = true) && Build.MODEL in setOf("CPH2841")) x9Ultra else emptyMap()
+
+        /** A lens's calibration: its own id, or the physical sensor behind a logical camera of the same focal length. */
+        fun forLens(lensId: String, physicalIds: Set<String>, focal: (String) -> Float?): NoiseCalibration {
+            val t = table()
+            t[lensId]?.let { return it }
+            val f = focal(lensId) ?: return NONE
+            return physicalIds.firstOrNull { id -> t[id] != null && focal(id)?.let { kotlin.math.abs(it - f) < 0.05f } == true }
+                ?.let { t[it] } ?: NONE
+        }
+    }
+}
 
 internal object DngLevels {
     private const val TAG_SUB_IFDS = 330

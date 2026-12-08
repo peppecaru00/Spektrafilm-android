@@ -120,6 +120,8 @@ class CameraRawController(private val context: Context) {
     private var openedId: String? = null
     /** The open lens's distortion the viewfinder is corrected for, written into its DNGs. */
     @Volatile private var distortion: LensDistortion? = null
+    /** [NoiseCalibration] of the open lens: every DNG's NoiseProfile is divided by it. */
+    @Volatile private var noiseCalibration = NoiseCalibration.NONE
     /** The HR capture in flight: aborts it (no preview restart) when the camera closes. */
     private var hiResAbort: (() -> Unit)? = null
     /** Hidden physical lens id -> the logical camera that opens it (from [rawLenses]). */
@@ -257,6 +259,7 @@ class CameraRawController(private val context: Context) {
             }
             hiResMode.value = HiResModes.forLens(lensId, physicals, focalOf)
             distortion = LensDistortion.forLens(lensId, physicals, focalOf)
+            noiseCalibration = NoiseCalibration.forLens(lensId, physicals, focalOf)
             camXyz = cameraXyz(c)
             awbTransform = null
             val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
@@ -627,7 +630,7 @@ class CameraRawController(private val context: Context) {
             val res = result ?: return
             image = null
             try {
-                published(newDng(c, res).use { dng -> saveDng(distortion) { dng.writeImage(it, img) } })
+                published(newDng(c, res).use { dng -> saveDng(distortion, noiseCalibration) { dng.writeImage(it, img) } })
             } catch (t: Throwable) {
                 error.value = "save: ${t.message}"
             } finally {
@@ -943,7 +946,8 @@ class CameraRawController(private val context: Context) {
             }
             RandomAccessFile(tmp, "rw").use { f ->
                 val map = f.channel.map(FileChannel.MapMode.READ_WRITE, 0, f.length())
-                if (!DngLevels.scale(map, factor, noiseDivisor, baselineEv, readNoiseDivisor)) {
+                val cal = noiseCalibration
+                if (!DngLevels.scale(map, factor, noiseDivisor * cal.s, baselineEv, readNoiseDivisor * cal.o)) {
                     error("DNG has no CFA image")
                 }
                 warp?.let { DngWarp.patch(map, it) }
@@ -1166,15 +1170,16 @@ class CameraRawController(private val context: Context) {
     }
 
     /** A new DNG, its bytes from [write]: in the camera album, or (JPEG mode) the private [pendingDir]. */
-    private fun saveDng(warp: LensDistortion? = null, write: (OutputStream) -> Unit): Uri {
-        if (warp != null) {
-            // The lens correction goes into the written file, so it passes through a patched copy.
+    private fun saveDng(warp: LensDistortion? = null, noiseCalibration: NoiseCalibration = NoiseCalibration.NONE, write: (OutputStream) -> Unit): Uri {
+        if (warp != null || noiseCalibration != NoiseCalibration.NONE) {
+            // The lens correction and noise calibration go into the written file, so it passes through a patched copy.
             val tmp = File(context.cacheDir, "single.dng")
             try {
                 tmp.outputStream().buffered().use(write)
                 RandomAccessFile(tmp, "rw").use { f ->
                     val map = f.channel.map(FileChannel.MapMode.READ_WRITE, 0, f.length())
-                    DngWarp.patch(map, warp)
+                    warp?.let { DngWarp.patch(map, it) }
+                    if (noiseCalibration != NoiseCalibration.NONE) DngLevels.scale(map, 1, noiseCalibration.s, readNoiseDivisor = noiseCalibration.o)
                     map.force()
                 }
                 return saveDng { o -> tmp.inputStream().use { it.copyTo(o) } }
