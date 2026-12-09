@@ -1337,7 +1337,9 @@ class CameraRawController(private val context: Context) {
             val held = synchronized(mergeHolds) { mergeHolds.containsKey(r).also { if (it) mergeHolds[r] = true } }
             if (!held) runCatching { r.close() }
         }
-        runCatching { yuvReader?.close() }
+        // Closed on the analysis thread, after any histogram still reading its frame: closing it
+        // here freed the frame's buffer under that read ("buffer is inaccessible" crash).
+        yuvReader?.let { r -> r.setOnImageAvailableListener(null, null); analysisHandler.post { runCatching { r.close() } } }
         runCatching { previewSurface?.release() }
         session = null; device = null; rawReader = null; yuvReader = null; previewSurface = null
     }
