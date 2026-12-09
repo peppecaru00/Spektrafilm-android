@@ -177,6 +177,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
     zoomPrewarmEligible: Boolean,
     gradeCacheKey: (Int) -> GradeCache.Key,
     loadSourceCachedForPreview: suspend (Int) -> DecodedSourceCache.Lease,
+    loadBeforeSourceCached: suspend (Int) -> DecodedSourceCache.Lease,
     retireSourceResources: () -> Unit,
     scheduleZoomPrewarm: () -> Unit,
     engineState: State<SpektraEngine?>,
@@ -280,7 +281,10 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                             val submission = loadSourceCachedForPreview(fullEdge).use { lease ->
                                 decoding = false
                                 // Cut to the engine's crop box so compare/peek register (#254).
-                                val ownedBefore = beforeFrameBitmap(lease.image, cacheKey.engineParams)
+                                // The untouched decode, not this lease: RAW edits must show in the compare.
+                                val ownedBefore = loadBeforeSourceCached(fullEdge).use {
+                                    beforeFrameBitmap(it.image, cacheKey.engineParams)
+                                }
                                 before = ownedBefore
                                 // Fit preview skips grain/halation (the user's "grain at 100%" choice): they
                                 // are rendered by the zoom ROI, the magnifier and export, never the fit settle.
@@ -452,7 +456,7 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
         ) {
             val lease = loadSourceCachedForPreview(gpuMaxEdge)
             try {
-                // SHAPER_SRGB is REQUIRED here, not optional: LutGpuPreview's shader
+                // SHAPER_SRGB_WIDE is REQUIRED here, not optional: LutGpuPreview's shader
                 // always indexes through the sRGB transfer, so a LUT baked on the linear
                 // lattice would be sampled at the wrong cell entirely — mid-grey 0.18
                 // looking up at 0.46, i.e. overexposed and flat. The only unshaped bake
@@ -462,10 +466,11 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
                         late.reportOutcome(AppRenderOutcome.SUPERSEDED)
                     },
                 ) { cancellation ->
+                    // 49 points over the wide shaper: about the shadow precision 33 had over [0, 1].
                     e.bakeLookLut(
                         gpuParams,
-                        33,
-                        SpektraEngine.SHAPER_SRGB,
+                        49,
+                        SpektraEngine.SHAPER_SRGB_WIDE,
                         cancellation,
                     )
                 }

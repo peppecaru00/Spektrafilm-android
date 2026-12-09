@@ -7,27 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DigitalDevelopTest {
-    @Test fun toneKeepsBlackLandsMidGreyAndRollsOff() {
-        assertEquals(0f, DigitalDevelop.tone(0f), 0f)
-        assertEquals(0.214f, DigitalDevelop.tone(0.18f), 0.01f)     // ~ sRGB 0.5
-        var last = -1f
-        for (i in 0..400) { val v = DigitalDevelop.tone(i / 20f); assertTrue(v >= last); last = v }
-        assertTrue(DigitalDevelop.tone(4f) in 0.9f..1f)              // soft shoulder, not a clip
-    }
-
-    @Test fun aBlownSkyFadesToWhiteNotCyan() {
-        // A daylight window (blue-white) ramping from mid-grey to far over white: past the shoulder
-        // the tint (how far red trails blue) only shrinks, so no cyan band before the clip.
-        var last = Float.MAX_VALUE
-        var k = 0.18f
-        while (k < 64f) {
-            val px = DigitalDevelop.developSrgb(0.8f * k, 0.9f * k, 1.0f * k)
-            val tint = px[2] - px[0]
-            if (px.max() > 0.85f) assertTrue("k=$k ${px.toList()}", tint <= last + 1e-4f)
-            last = tint
-            k *= 1.1f
-        }
-        assertTrue("blown is white: $last", last < 0.01f)
+    @Test fun isNeutralLinearToSrgb() {
+        // No tone curve: mid-grey is plain sRGB-encoded 0.18, white is white, over-white clips.
+        assertEquals(0.461f, DigitalDevelop.developSrgb(0.18f, 0.18f, 0.18f)[1], 0.005f)
+        assertEquals(1f, DigitalDevelop.developSrgb(1f, 1f, 1f)[1], 0.002f)
+        assertEquals(1f, DigitalDevelop.developSrgb(4f, 4f, 4f)[1], 1e-6f)
     }
 
     @Test fun contrastCurveMatchesTheEnginesMonotoneCubic() {

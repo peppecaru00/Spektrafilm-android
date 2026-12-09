@@ -29,7 +29,9 @@ internal class EditorSourceLoader(
     private val rotationState: State<SourceRotation>,
     private val sourceCache: DecodedSourceCache,
     private val zoomSourceCache: DecodedSourceCache,
+    private val beforeSourceCache: DecodedSourceCache,
     private val previewDecodeFlight: SingleFlight<Unit>,
+    private val beforeDecodeFlight: SingleFlight<Unit>,
     private val zoomDecodeFlight: SingleFlight<Unit>,
     dngFallbackNoticeState: MutableState<Boolean>,
 ) {
@@ -49,37 +51,49 @@ internal class EditorSourceLoader(
     // fallback bitmap too.
     fun currentSourceDecodeRequest(): SourceDecodeRequest {
         check(sourceRenderAllowed) { "Source authorization required" }
+        val now = state.snapshot()
+        return requestFor(now.rawImport, now.look)
+    }
+
+    // [raw] / [look] are the decode-time settings; the "before" passes their defaults.
+    private fun requestFor(raw: RawImportUiParams, look: LookUiParams): SourceDecodeRequest {
         return SourceDecodeRequest(
             context = ctx.applicationContext,
             uri = sourceUri,
             kind = sourceKind,
             authorizationRequired = false,
-            rawWhiteBalance = state.rawWhiteBalance,
-            rawTemperature = state.rawTemperature,
-            rawTint = state.rawTint,
+            rawWhiteBalance = raw.rawWhiteBalance,
+            rawTemperature = raw.rawTemperature,
+            rawTint = raw.rawTint,
             rotation = rotation,
-            creativeTemp = state.creativeWbTemp,
-            creativeTint = state.creativeWbTint,
-            balanceToFilmStock = state.balanceToFilmStock && !state.noFilm,
+            creativeTemp = look.creativeWbTemp,
+            creativeTint = look.creativeWbTint,
+            balanceToFilmStock = look.balanceToFilmStock && !state.noFilm,
             filmProfile = state.filmProfile,
-            rawHotPixels = state.rawHotPixels,
-            rawChromaNoise = state.rawChromaNoise,
-            rawLumaNoise = state.rawLumaNoise,
-            rawHighlightRecovery = state.rawHighlightRecovery,
-            rawExposureEv = state.rawExposureEv,
+            rawHotPixels = raw.rawHotPixels,
+            rawChromaNoise = raw.rawChromaNoise,
+            rawLumaNoise = raw.rawLumaNoise,
+            rawHighlightRecovery = raw.rawHighlightRecovery,
+            rawExposureEv = raw.rawExposureEv,
             straightenDegrees = state.straightenDegrees,
-            localShadows = state.shadows,
-            localHighlights = state.highlights,
-            localHdr = state.hdr,
+            localShadows = look.shadows,
+            localHighlights = look.highlights,
+            localHdr = look.hdr,
         )
     }
 
     suspend fun cachedSourceDecodeRequest(
         cache: DecodedSourceCache,
         maxEdge: Int,
+        pristine: Boolean = false,
     ): CachedSourceDecodeRequest =
         withContext(dispatchers.mainImmediate) {
-            val decode = currentSourceDecodeRequest()
+            val decode = if (pristine) {
+                check(sourceRenderAllowed) { "Source authorization required" }
+                requestFor(RawImportUiParams(), LookUiParams(hdr = 0f))
+            } else {
+                currentSourceDecodeRequest()
+            }
             val filmBalance = if (
                 decode.balanceToFilmStock &&
                 FilmStockBalance.isMeaningful(decode.context, decode.filmProfile)
@@ -120,10 +134,11 @@ internal class EditorSourceLoader(
         flight: SingleFlight<Unit>,
         maxEdge: Int,
         label: String,
+        pristine: Boolean = false,
     ): DecodedSourceCache.Lease {
         // Capture both the decoder inputs and cache identity in one main-thread snapshot.
         // The detached lifecycle flight below must never re-read mutable Compose state.
-        val snapshot = cachedSourceDecodeRequest(cache, maxEdge)
+        val snapshot = cachedSourceDecodeRequest(cache, maxEdge, pristine)
         val ticket = snapshot.ticket
         cache.acquire(ticket)?.let { return it }
         flight.run(ticket, scope) {
@@ -183,6 +198,19 @@ internal class EditorSourceLoader(
             flight = zoomDecodeFlight,
             maxEdge = maxEdge,
             label = "zoom",
+        )
+    }
+
+    // The compare / press-and-hold "before": same source and geometry, default RAW and tone
+    // settings, so it shows everything the edit changed. Its key only moves with URI, rotation,
+    // straighten and edge, so after the first decode it is a cache hit for the whole edit.
+    suspend fun loadBeforeSourceCached(maxEdge: Int): DecodedSourceCache.Lease {
+        return loadSourceCached(
+            cache = beforeSourceCache,
+            flight = beforeDecodeFlight,
+            maxEdge = maxEdge,
+            label = "before",
+            pristine = true,
         )
     }
 }

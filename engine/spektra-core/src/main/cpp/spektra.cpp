@@ -4987,19 +4987,22 @@ spk_status spk_bake_cube_lut_cancellable(
     // are the linear values those shaped coordinates represent. That is what moves the
     // sampling resolution down into the shadows where the film curve actually bends.
     const bool shaped = shaper != 0;
+    // Shaper 2: the same sRGB spacing over [0, 4] linear, so highlights above 1.0 (brightened
+    // RAW exposure, bursts, HDR) keep their detail in the preview instead of clipping at the edge.
+    const float span = shaper == 2 ? 4.0f : 1.0f;
     size_t idx = 0;
     for (int r = 0; r < n; ++r) {
         if (cancellation_requested(cancel, cancel_user_data)) {
             return timing.finish(SPK_ERR_CANCELLED);
         }
         float rv = static_cast<float>(r) / denom;
-        if (shaped) rv = shaper_to_linear(rv);
+        if (shaped) rv = span * shaper_to_linear(rv);
         for (int g = 0; g < n; ++g) {
             float gv = static_cast<float>(g) / denom;
-            if (shaped) gv = shaper_to_linear(gv);
+            if (shaped) gv = span * shaper_to_linear(gv);
             for (int b = 0; b < n; ++b) {
                 float bv = static_cast<float>(b) / denom;
-                if (shaped) bv = shaper_to_linear(bv);
+                if (shaped) bv = span * shaper_to_linear(bv);
                 lattice[idx * 3 + 0] = rv;
                 lattice[idx * 3 + 1] = gv;
                 lattice[idx * 3 + 2] = bv;

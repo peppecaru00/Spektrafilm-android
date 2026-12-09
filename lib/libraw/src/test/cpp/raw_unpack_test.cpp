@@ -115,5 +115,31 @@ int main() {
         std::fprintf(stderr, "clip: %d px above white, %d unclipped inside the highlight\n", over, inside);
         assert(over == 0 && inside == 0);
     }
+    // Pure noise around black (a dark room): every colour stays centred on black. Clamping the
+    // below-black half of the noise to black lifted the shadows, and white balance tinted them purple.
+    {
+        std::vector<uint16_t> q(W * H), o(W * H);
+        uint32_t seed = 12345;
+        auto gauss = [&] {  // sum of 12 uniforms - 6: unit variance
+            float s = 0;
+            for (int k = 0; k < 12; ++k) { seed = seed * 1664525u + 1013904223u; s += (seed >> 8) / 16777216.0f; }
+            return s - 6;
+        };
+        for (int i = 0; i < W * H; ++i) {
+            const int y = i / W, x = i % W;
+            q[i] = static_cast<uint16_t>(std::lround(black[(y & 1) * 2 + (x & 1)] + 3.0f * gauss()));
+        }
+        sfraw::remosaicQuad(q.data(), W, H, cfa, gain, black, 1023, o.data());
+        double sum[3] = {0, 0, 0};
+        int n[3] = {0, 0, 0};
+        for (int y = 8; y < H - 8; ++y)
+            for (int x = 8; x < W - 8; ++x) {
+                const int c = cfa[(y & 1) * 2 + (x & 1)];
+                sum[c] += o[y * W + x] - black[(y & 1) * 2 + (x & 1)];
+                ++n[c];
+            }
+        std::fprintf(stderr, "noise at black: mean offset R %.3f G %.3f B %.3f DN\n", sum[0] / n[0], sum[1] / n[1], sum[2] / n[2]);
+        for (int c = 0; c < 3; ++c) assert(std::fabs(sum[c] / n[c]) < 0.1);
+    }
     std::puts("ok");
 }

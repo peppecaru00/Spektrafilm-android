@@ -688,7 +688,8 @@ const char* spk_last_error_message(void);
  * caller can resize and retry (the bake still runs to size it).
  */
 /*
- * INPUT SHAPER (`shaper`): 0 = none, 1 = sRGB transfer.
+ * INPUT SHAPER (`shaper`): 0 = none, 1 = sRGB transfer, 2 = sRGB transfer over [0, 4] linear
+ * (entries 4 * shaper^-1(i/(n-1)); the caller encodes min(x / 4, 1)).
  *
  * With no shaper the lattice is spaced EVENLY IN LINEAR LIGHT, which spends almost all
  * of its resolution on highlights: at size 17 with the engine's 0.184 midgray, only

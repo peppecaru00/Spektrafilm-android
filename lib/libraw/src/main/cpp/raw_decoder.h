@@ -81,12 +81,9 @@ struct DecodeOptions {
     float chromaNoiseReduction = 0.0f;
     float lumaNoiseReduction = 0.0f;
 
-    // Highlight recovery, mirroring raw_file_processor.py. Both default 0 =
-    // byte-neutral (LibRaw clip mode, no exposure correction).
-    // highlightRecovery 0..1: >0 selects LibRaw highlight reconstruction
-    // (rawpy ReconstructDefault = 5) and sets exp_preser to the value.
-    // exposureEv: pre-demosaic exp_shift = 2^ev within LibRaw's usable -2..+3 EV
-    // (darkening makes room for reconstructed highlights); beyond that, a float gain.
+    // highlightRecovery > 0: LibRaw highlight reconstruction (rawpy ReconstructDefault = 5),
+    // rebuilding clipped channels; 0 = clip mode (byte-neutral default).
+    // exposureEv: a float gain 2^ev on the decoded output (no clamp, highlights may exceed 1.0).
     float highlightRecovery = 0.0f;
     float exposureEv = 0.0f;
 

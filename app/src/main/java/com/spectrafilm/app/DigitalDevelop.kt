@@ -1,10 +1,10 @@
 /*
- * Spektrafilm for Android — "No look": a plain digital RAW develop in place of the film. GPLv3.
+ * Spektrafilm for Android â€” "No look": a plain digital RAW develop in place of the film. GPLv3.
  *
  * With [SpektraParams.digital] set, every render the app asks of the engine (preview, zoom, GPU
  * LUT, export, camera JPEG) goes through here instead: the engine's camera exposure (EV
- * compensation and, if on, its own auto-exposure meter), its crop, then a neutral filmic tone
- * curve and the output colour space. No film, print, grain or halation; the film simulation
+ * compensation and, if on, its own auto-exposure meter), its crop, the Curve tool and the output
+ * colour space. Nothing else: no tone curve, no colour shaping; values over white clip. No film, print, grain or halation; the film simulation
  * itself is untouched and runs exactly as before whenever a look is picked.
  */
 package com.spectrafilm.app
@@ -17,7 +17,6 @@ import com.spectrafilm.engine.RenderKind
 import com.spectrafilm.engine.SimResult
 import com.spectrafilm.engine.SpektraEngine
 import com.spectrafilm.engine.SpektraParams
-import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import kotlin.math.max
@@ -45,19 +44,6 @@ internal fun SpektraEngine.bakeLookLut(
 else bakeCubeLut(params, size, shaper, cancellation)
 
 internal object DigitalDevelop {
-    /**
-     * Scene-linear → display-linear, per channel: the Narkowicz ACES fit, pre-scaled so scene
-     * mid-grey 0.18 lands near sRGB 0.5 (a bright, phone-like exposure), true black at 0 and a
-     * soft shoulder that reaches white about six stops over mid-grey.
-     */
-    internal fun tone(x: Float): Float {
-        val v = max(0f, x) * PRE_SCALE
-        return (v * (2.51f * v + 0.03f) / (v * (2.43f * v + 0.59f) + 0.14f)).coerceIn(0f, 1f)
-    }
-
-    private const val PRE_SCALE = 0.833f
-    private const val DESAT_FROM = 0.8f
-
     fun render(
         engine: SpektraEngine, image: LinearImage, params: SpektraParams, preview: Boolean,
         cancellation: RenderCancellation?,
@@ -78,9 +64,12 @@ internal object DigitalDevelop {
         val toOut = outputMatrix(io.outputColorSpace)
         val encode = encoder(io.outputColorSpace, io.outputCctfEncoding)
         val curve = Curves.of(params)
-        val out = ByteBuffer.allocateDirect(ow * oh * 12).order(ByteOrder.nativeOrder())
+        // Native, not allocateDirect: on Android that is a byte[] on the 256 MB Java heap, and a
+        // 50 MP export needs 570 MB.
+        val payload = nativeOwnedPayload(ow.toLong() * oh * 12)
+        val out = payload.data.order(ByteOrder.nativeOrder())
         val of = out.asFloatBuffer()
-        image.acquireDataLease().use { lease ->
+        try { image.acquireDataLease().use { lease ->
             val f = lease.data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
             val px = FloatArray(3)
             for (y in 0 until oh) {
@@ -105,8 +94,8 @@ internal object DigitalDevelop {
                     of.put(o, px[0]); of.put(o + 1, px[1]); of.put(o + 2, px[2])
                 }
             }
-        }
-        return SimResult.fromExternalBuffer(out, ow, oh, io.outputColorSpace) { }
+        } } catch (t: Throwable) { payload.release(); throw t }
+        return SimResult.fromExternalBuffer(out, ow, oh, io.outputColorSpace) { payload.release() }
     }
 
     /** The same develop as a .cube over linear ProPhoto (blue fastest, like the engine's bake). */
@@ -120,10 +109,11 @@ internal object DigitalDevelop {
         fun axis(i: Int): Float {
             val e = i / (n - 1f)
             if (shaper == SpektraEngine.SHAPER_NONE) return e
-            return if (e <= 0.04045f) e / 12.92f else ((e + 0.055f) / 1.055f).pow(2.4f)
+            val lin = if (e <= 0.04045f) e / 12.92f else ((e + 0.055f) / 1.055f).pow(2.4f)
+            return if (shaper == SpektraEngine.SHAPER_SRGB_WIDE) lin * SpektraEngine.SHAPER_SPAN else lin
         }
         val sb = StringBuilder(n * n * n * 30 + 256)
-        sb.append("# Spektrafilm for Android — No look (digital develop) 3D LUT\n")
+        sb.append("# Spektrafilm for Android â€” No look (digital develop) 3D LUT\n")
         sb.append("TITLE \"Spektrafilm No look\"\nLUT_3D_SIZE ").append(n).append('\n')
         sb.append("DOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n")
         val px = FloatArray(3)
@@ -143,18 +133,10 @@ internal object DigitalDevelop {
         r: Float, g: Float, b: Float, toWork: FloatArray, toOut: FloatArray, encode: (Float) -> Float,
         out: FloatArray, curve: Curves? = null,
     ) {
-        // Tone per channel in linear Rec.2020: wide enough to keep colour, narrow enough that the
-        // per-channel curve does not over-saturate the way it would in ProPhoto's primaries.
-        var wr = tone(toWork[0] * r + toWork[1] * g + toWork[2] * b)
-        var wg = tone(toWork[3] * r + toWork[4] * g + toWork[5] * b)
-        var wb = tone(toWork[6] * r + toWork[7] * g + toWork[8] * b)
-        // Toward white the colour fades to neutral: per channel, a bright sky-blue window would
-        // clip G and B before R and leave a cyan rim where it meets its frame.
-        val m = max(wr, max(wg, wb))
-        if (m > DESAT_FROM) {
-            val t = ((m - DESAT_FROM) / (1f - DESAT_FROM)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-            wr += (m - wr) * t; wg += (m - wg) * t; wb += (m - wb) * t
-        }
+        // Neutral: scene-linear straight to the output space, clipped there. No tone curve.
+        val wr = toWork[0] * r + toWork[1] * g + toWork[2] * b
+        val wg = toWork[3] * r + toWork[4] * g + toWork[5] * b
+        val wb = toWork[6] * r + toWork[7] * g + toWork[8] * b
         out[0] = encode((toOut[0] * wr + toOut[1] * wg + toOut[2] * wb).coerceIn(0f, 1f))
         out[1] = encode((toOut[3] * wr + toOut[4] * wg + toOut[5] * wb).coerceIn(0f, 1f))
         out[2] = encode((toOut[6] * wr + toOut[7] * wg + toOut[8] * wb).coerceIn(0f, 1f))
@@ -164,7 +146,7 @@ internal object DigitalDevelop {
     /**
      * The Curve tool (and its Contrast slider, composed into master) as the engine applies it: per
      * channel on the encoded, clipped output, the channel's curve then master; monotone cubic
-     * (Fritsch–Carlson) through the points, as kernels/tonecurve.cpp.
+     * (Fritschâ€“Carlson) through the points, as kernels/tonecurve.cpp.
      */
     internal class Curves private constructor(private val master: FloatArray?, private val rgb: Array<FloatArray?>) {
         fun applyTo(px: FloatArray) {
@@ -227,7 +209,7 @@ internal object DigitalDevelop {
         }
     }
 
-    // ---- colour: ProPhoto (D50) → Rec.2020 working → output, all via XYZ D65 (Bradford) ----
+    // ---- colour: ProPhoto (D50) â†’ Rec.2020 working â†’ output, all via XYZ D65 (Bradford) ----
 
     private val PROPHOTO_TO_XYZ_D50 = floatArrayOf(
         0.7976749f, 0.1351917f, 0.0313534f,
@@ -269,7 +251,7 @@ internal object DigitalDevelop {
         0.0295424f, 0.9904844f, -0.0170491f,
         -0.0092345f, 0.0150436f, 0.7521316f,
     )
-    // shortcut: AP0 from XYZ D65 without the D65→D60 adaptation (a slight warm shift); exact
+    // shortcut: AP0 from XYZ D65 without the D65â†’D60 adaptation (a slight warm shift); exact
     // adaptation if ACES "No look" output ever matters.
     private val XYZ_TO_AP0 = floatArrayOf(
         1.0498110f, 0.0f, -0.0000975f,
@@ -282,11 +264,11 @@ internal object DigitalDevelop {
         a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]
     }
 
-    /** ProPhoto linear → Rec.2020 linear, times [gain]. */
+    /** ProPhoto linear â†’ Rec.2020 linear, times [gain]. */
     private fun matrix(prophotoToXyz: FloatArray, gain: Float): FloatArray =
         mul(XYZ_TO_REC2020, mul(BRADFORD_D50_TO_D65, prophotoToXyz)).map { it * gain }.toFloatArray()
 
-    /** Rec.2020 linear → [cs] linear. */
+    /** Rec.2020 linear â†’ [cs] linear. */
     private fun outputMatrix(cs: ColorSpace): FloatArray = when (cs) {
         ColorSpace.SRGB, ColorSpace.LINEAR_SRGB -> mul(XYZ_TO_SRGB, REC2020_TO_XYZ)
         ColorSpace.ADOBE_RGB -> mul(XYZ_TO_ADOBE, REC2020_TO_XYZ)

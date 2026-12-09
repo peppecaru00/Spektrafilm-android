@@ -49,7 +49,8 @@ inline float remosaicNear(const uint16_t* src, int w, int h, int y, int x, const
     auto quad = [&](int yy, int xx) { return cfa[((yy >> 1) & 1) * 2 + ((xx >> 1) & 1)]; };
     auto blk = [&](int yy, int xx) { return black[(yy & 1) * 2 + (xx & 1)]; };
     const int want = cfa[(y & 1) * 2 + (x & 1)], have = quad(y, x);
-    const float self = gain[have] * std::max(0.0f, src[static_cast<size_t>(y) * w + x] - blk(y, x));
+    // Signed throughout: clamping the below-black half of the noise would lift (and tint) the shadows.
+    const float self = gain[have] * (src[static_cast<size_t>(y) * w + x] - blk(y, x));
     // Noise-sized tolerance: about two shot-noise sigmas in DN, plus a floor.
     const float tol = 2.0f * std::sqrt(std::max(self, 1.0f)) + 2.0f;
     float sum = 0, wsum = 0;
@@ -58,7 +59,7 @@ inline float remosaicNear(const uint16_t* src, int w, int h, int y, int x, const
         for (int dx = -2; dx <= 2; ++dx) {
             const int xx = std::clamp(x + dx, 0, w - 1);
             if (quad(yy, xx) != want) continue;
-            const float v = std::max(0.0f, src[static_cast<size_t>(yy) * w + xx] - blk(yy, xx));
+            const float v = src[static_cast<size_t>(yy) * w + xx] - blk(yy, xx);
             const float wt = 1.0f / ((dy * dy + dx * dx) * (tol + std::fabs(gain[want] * v - self)));
             sum += wt * v;
             wsum += wt;
@@ -98,7 +99,7 @@ inline void remosaicQuad(const uint16_t* src, int w, int h, const int cfa[4], co
                 float s = 0;
                 for (int k = 0; k < 4; ++k) {
                     const int y = 2 * by + (k >> 1), x = 2 * bx + (k & 1);
-                    s += std::max(0.0f, src[static_cast<size_t>(y) * w + x] - blk(y, x));
+                    s += src[static_cast<size_t>(y) * w + x] - blk(y, x);  // signed: noise below black stays
                 }
                 bin[static_cast<size_t>(by) * hw + bx] = 0.25f * s * gain[cfa[(by & 1) * 2 + (bx & 1)]];
             }
@@ -187,8 +188,8 @@ inline void remosaicQuad(const uint16_t* src, int w, int h, const int cfa[4], co
                         return (r0[0] * (1 - ax) + r0[1] * ax) * (1 - ay) + (r1[0] * (1 - ax) + r1[1] * ax) * ay;
                     };
                     auto diff = [&](int c) { return c == 0 ? at(dr) : (c == 2 ? at(db) : 0.0f); };
-                    const float v = gain[have] * std::max(0.0f, src[i] - blk(y, x));
-                    out = std::max(0.0f, v - diff(have) + diff(want)) / gain[want] + blk(y, x);
+                    const float v = gain[have] * (src[i] - blk(y, x));
+                    out = (v - diff(have) + diff(want)) / gain[want] + blk(y, x);
                 }
                 dst[i] = static_cast<uint16_t>(std::clamp(std::lround(out), 0L, 65535L));
             }

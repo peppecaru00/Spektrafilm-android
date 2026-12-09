@@ -2557,14 +2557,10 @@ void applyParityParams(LibRaw& raw, const DecodeOptions& options) {
     // the LibRaw instance is ever reused or partially re-initialized by a caller.
     p.half_size = options.halfSize ? 1 : 0;
 
-    // Highlight recovery (raw_file_processor._postprocess_params). Untouched at defaults.
-    const float recovery = std::clamp(options.highlightRecovery, 0.0f, 1.0f);
-    if (recovery > 0.0f) p.highlight = 5;  // rawpy HighlightMode.ReconstructDefault
-    if (recovery > 0.0f || options.exposureEv != 0.0f) {
-        p.exp_correc = 1;
-        p.exp_shift = std::clamp(std::exp2(options.exposureEv), 0.25f, 8.0f);
-        p.exp_preser = recovery;
-    }
+    // Highlight recovery: LibRaw rebuilds clipped channels from the unclipped ones. Exposure is
+    // not LibRaw's exp_shift (clamped to -2..+3 EV, clips or squeezes highlights into 1.0) but
+    // a float gain on the output, so brightened highlights stay linear above 1.0 for the film.
+    if (options.highlightRecovery > 0.0f) p.highlight = 5;  // rawpy HighlightMode.ReconstructDefault
 
     if (options.whiteBalance == WhiteBalanceMode::AsShot) {
         p.use_camera_wb = 1;
@@ -2926,12 +2922,10 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
         const float b = raw.imgdata.color.dng_levels.baseline_exposure;
         if (std::isfinite(b) && b > 0.0f && b <= 4.0f) baselineGain = std::exp2(b);
     }
-    // LibRaw's exp_shift stops at -2..+3 EV; the rest of the user's exposure is a plain gain here.
-    const float ev = options.exposureEv;
-    const float exposureResidualGain = std::exp2(ev - std::clamp(ev, -2.0f, 3.0f));
+    const float exposureGain = std::exp2(options.exposureEv);
     const float processedScale = (image->bits == 16
         ? (1.0f / 65535.0f)
-        : (1.0f / 255.0f)) * highlightGain * baselineGain * exposureResidualGain;
+        : (1.0f / 255.0f)) * highlightGain * baselineGain * exposureGain;
 
     // Cap the longest edge to options.maxLongEdge (proxy bound) DURING the uint16->float
     // copy: subsample img->data straight into the final-sized buffer so we never hold a

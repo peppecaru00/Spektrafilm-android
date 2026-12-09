@@ -244,12 +244,12 @@ internal fun RawCleanupSection(s: ParamsState) {
             { s.rawHotPixels = it },
             stringResource(R.string.editor_raw_hot_pixels_tooltip),
         )
-        EnhancedSlider(
-            stringResource(R.string.editor_raw_highlight_recovery), s.rawHighlightRecovery, 0f..1f,
-            { s.rawHighlightRecovery = it },
-            step = 0.05f, decimals = 2,
-            tooltip = stringResource(R.string.editor_raw_highlight_recovery_tooltip),
-            default = 1f,
+        // Stored as 0/1: older edits and presets saved a strength, any value > 0 is on.
+        SwitchRow(
+            stringResource(R.string.editor_raw_highlight_recovery),
+            s.rawHighlightRecovery > 0f,
+            { s.rawHighlightRecovery = if (it) 1f else 0f },
+            stringResource(R.string.editor_raw_highlight_recovery_tooltip),
         )
         EnhancedSlider(
             stringResource(R.string.editor_raw_chroma_noise), s.rawChromaNoise, 0f..100f,

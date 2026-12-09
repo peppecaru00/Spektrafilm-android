@@ -433,9 +433,9 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
                 // Auto-exposure gain FIRST: the LUT is baked at unity gain (a 3D LUT
                 // cannot carry AE), so this reproduces the global scale simulate()
                 // applies in preprocess_geometry before the film stage. Then clamp to
-                // the LUT's [0,1] linear-ProPhoto domain.
+                // the LUT's [0,4] linear-ProPhoto domain (SHAPER_SRGB_WIDE: highlights above 1.0 keep detail).
                 vec3 lin = texture(uProxy, vUv).rgb * uExposureGain;
-                vec3 c = shaperEncode(clamp(lin, 0.0, 1.0));
+                vec3 c = shaperEncode(clamp(lin * 0.25, 0.0, 1.0));
                 // LUT axes are (B,G,R) fastest->slowest (see uploadLut), so index (b,g,r).
                 vec3 outc = texture(uLut, vec3(c.b, c.g, c.r)).rgb;
                 fragColor = vec4(outc, 1.0);

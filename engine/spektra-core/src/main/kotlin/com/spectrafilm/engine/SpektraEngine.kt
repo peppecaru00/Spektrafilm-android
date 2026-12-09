@@ -761,6 +761,9 @@ class SpektraEngine private constructor(
          */
         const val SHAPER_NONE = 0
         const val SHAPER_SRGB = 1
+        /** [SHAPER_SRGB] over [0, [SHAPER_SPAN]] linear: the caller encodes x / [SHAPER_SPAN]. Keeps highlights above 1.0. */
+        const val SHAPER_SRGB_WIDE = 2
+        const val SHAPER_SPAN = 4f
 
         /** Configure the shared native/JVM admission ceiling for this process. */
         @JvmStatic

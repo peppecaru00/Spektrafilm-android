@@ -52,6 +52,11 @@ internal class EditorScreenState {
     // fresh decode every render).
     val zoomSourceCache = DecodedSourceCache()
 
+    // The press-and-hold / compare "before": the source decoded with default RAW settings, so
+    // it shows what the edit changed, RAW exposure and WB included. Keyed like sourceCache.
+    val beforeSourceCache = DecodedSourceCache()
+    val beforeDecodeFlight = SingleFlight<Unit>()
+
     // Single-flight guards: a cancelled zoom/preview render's still-running native decode is
     // reused by the next gesture instead of triggering an overlapping re-decode (battery).
     val zoomDecodeFlight = SingleFlight<Unit>()
@@ -129,8 +134,10 @@ internal class EditorScreenState {
         publicationGate.invalidate()
         sourceCache.invalidate()
         zoomSourceCache.invalidate()
+        beforeSourceCache.invalidate()
         gradeCache.clear()
         previewDecodeFlight.invalidate()
+        beforeDecodeFlight.invalidate()
         zoomDecodeFlight.invalidate()
 
         // A failed authorization/decode must not leave pixels from the prior source visible or
@@ -159,6 +166,8 @@ internal class EditorScreenState {
         previewDecodeFlight.invalidate()
         zoomSourceCache.invalidate()
         sourceCache.invalidate()
+        beforeDecodeFlight.invalidate()
+        beforeSourceCache.invalidate()
     }
 }
 

@@ -933,7 +933,9 @@ internal fun EditorScreen(
         rotationState = rotationState,
         sourceCache = sourceCache,
         zoomSourceCache = zoomSourceCache,
+        beforeSourceCache = screen.beforeSourceCache,
         previewDecodeFlight = previewDecodeFlight,
+        beforeDecodeFlight = screen.beforeDecodeFlight,
         zoomDecodeFlight = zoomDecodeFlight,
         dngFallbackNoticeState = dngFallbackNoticeState,
     )
@@ -959,6 +961,8 @@ internal fun EditorScreen(
 
     suspend fun loadSourceCachedForPreview(maxEdge: Int): DecodedSourceCache.Lease =
         sourceLoader.loadSourceCachedForPreview(maxEdge)
+    suspend fun loadBeforeSourceCached(maxEdge: Int): DecodedSourceCache.Lease =
+        sourceLoader.loadBeforeSourceCached(maxEdge)
     suspend fun loadSourceCachedForZoom(maxEdge: Int): DecodedSourceCache.Lease =
         sourceLoader.loadSourceCachedForZoom(maxEdge)
 
@@ -999,6 +1003,7 @@ internal fun EditorScreen(
         currentSourceDecodeRequest = ::currentSourceDecodeRequest,
         cachedSourceDecodeRequest = ::cachedSourceDecodeRequest,
         loadSourceCachedForPreview = ::loadSourceCachedForPreview,
+        loadBeforeSourceCached = ::loadBeforeSourceCached,
     )
 
     // Recipe auto-save, undo/redo capture and the session-cursor checkpoints (EditorSettleEffects.kt).

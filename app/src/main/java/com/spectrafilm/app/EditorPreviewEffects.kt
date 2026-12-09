@@ -65,6 +65,7 @@ internal fun EditorPreviewEffects(
     currentSourceDecodeRequest: () -> SourceDecodeRequest,
     cachedSourceDecodeRequest: suspend (DecodedSourceCache, Int) -> CachedSourceDecodeRequest,
     loadSourceCachedForPreview: suspend (Int) -> DecodedSourceCache.Lease,
+    loadBeforeSourceCached: suspend (Int) -> DecodedSourceCache.Lease,
 ) {
     val previewTickState = screen.previewTickState
     val publicationGate = screen.publicationGate
@@ -197,6 +198,7 @@ internal fun EditorPreviewEffects(
             zoomPrewarmEligible = zoomPrewarmEligible,
             gradeCacheKey = ::gradeCacheKey,
             loadSourceCachedForPreview = loadSourceCachedForPreview,
+            loadBeforeSourceCached = loadBeforeSourceCached,
             retireSourceResources = retireSourceResources,
             scheduleZoomPrewarm = scheduleZoomPrewarm,
             engineState = engineState,
