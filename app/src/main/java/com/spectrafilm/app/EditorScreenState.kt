@@ -168,6 +168,7 @@ internal class EditorScreenState {
         sourceCache.invalidate()
         beforeDecodeFlight.invalidate()
         beforeSourceCache.invalidate()
+        RawBaseCache.clear()
     }
 }
 

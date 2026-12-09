@@ -195,7 +195,7 @@ internal suspend fun decodeSourceRequest(
     val image = when (request.kind) {
         SourceKind.RAW -> try {
             val export = isExportDecodeEdge(maxEdge)
-            suspend fun decodeRaw(admittedBytes: Long): LinearImage =
+            suspend fun decodeRaw(admittedBytes: Long, base: Boolean = false): LinearImage =
                 runCancellableRawDecode(onLateResult = { late -> late.close() }) { cancellation ->
                     decodeRawToLinear(
                         request.context,
@@ -207,17 +207,29 @@ internal suspend fun decodeSourceRequest(
                         cancellation,
                         rawMemoryDegraded,
                         hotPixels = request.rawHotPixels,
-                        chromaNoise = request.rawChromaNoise,
-                        lumaNoise = request.rawLumaNoise,
+                        chromaNoise = if (base) 0f else request.rawChromaNoise,
+                        lumaNoise = if (base) 0f else request.rawLumaNoise,
                         highlightRecovery = request.rawHighlightRecovery,
-                        exposureEv = request.rawExposureEv,
+                        exposureEv = if (base) 0f else request.rawExposureEv,
                         admittedBytes = admittedBytes,
                         // An export refuses a reduced decode, so it never takes that ladder.
                         allowReducedFallback = !export,
                     )
                 }
             if (!export) {
-                decodeRaw(0L)
+                // Exposure and noise sliders redo only those steps on the kept LibRaw output.
+                val key = RawBaseCache.Key(
+                    requireNotNull(uri).toString(), request.rawWhiteBalance, request.rawTemperature,
+                    request.rawTint, request.rawHotPixels, request.rawHighlightRecovery, maxEdge,
+                )
+                val ev = request.rawExposureEv
+                val luma = request.rawLumaNoise
+                val chroma = request.rawChromaNoise
+                RawBaseCache.developed(key, ev, luma, chroma) ?: run {
+                    val base = decodeRaw(0L, base = true)
+                    if (rawMemoryDegraded.get()) RawBaseCache.developedUncached(base, ev, luma, chroma)
+                    else RawBaseCache.store(key, base, ev, luma, chroma)
+                }
             } else {
                 // A full-size export decode is admitted against free memory and the process
                 // budget; a refusal releases the editor's idle GPU caches and retries once.

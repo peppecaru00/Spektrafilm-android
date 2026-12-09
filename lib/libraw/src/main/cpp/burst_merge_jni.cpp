@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "burst_merge.h"
+#include "raw_cleanup.h"
 
 extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_BurstMerge_nativeMerge(
     JNIEnv* env, jobject, jobjectArray frames, jintArray rowStrides, jint width, jint height, jfloatArray black,
@@ -120,4 +121,17 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_spectrafilm_libraw_RawUnpack_nativ
 
 extern "C" JNIEXPORT void JNICALL Java_com_spectrafilm_libraw_RawUnpack_nativeFree(JNIEnv* env, jclass, jobject buf) {
     free(env->GetDirectBufferAddress(buf));
+}
+
+// A decoded linear RGB float image, in place: RAW exposure gain, then the wavelet noise
+// reduction, the same two steps (same order) the decoder runs after LibRaw.
+extern "C" JNIEXPORT jboolean JNICALL Java_com_spectrafilm_libraw_RawUnpack_nativeDevelopBase(
+        JNIEnv* env, jclass, jobject buf, jint w, jint h, jfloat gain, jfloat luma, jfloat chroma) {
+    auto* p = static_cast<float*>(env->GetDirectBufferAddress(buf));
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h) * 3U;
+    if (p == nullptr || w <= 0 || h <= 0 || env->GetDirectBufferCapacity(buf) < static_cast<jlong>(n * sizeof(float)))
+        return JNI_FALSE;
+    if (gain != 1.0f)
+        for (size_t i = 0; i < n; ++i) p[i] *= gain;
+    return spectrafilm::cleanup::reduceNoise(p, w, h, luma, chroma) ? JNI_TRUE : JNI_FALSE;
 }

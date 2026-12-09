@@ -3000,6 +3000,7 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
                               options.chromaNoiseReduction, options.cancelFlag)) {
         return cancellationFailure();
     }
+    const double mNoise = phaseMs();
 
 #ifdef __ANDROID__
     __android_log_print(ANDROID_LOG_INFO, "sfraw",
@@ -3007,10 +3008,10 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
         fullW, fullH, options.halfSize ? 1 : 0, ow, oh, options.maxLongEdge, step);
     __android_log_print(ANDROID_LOG_INFO, "sfraw",
         "decode phases ms: io=%.3f open=%.3f unpack=%.3f process=%.3f "
-        "memimg=%.3f output_alloc=%.3f copy=%.3f adapt=%.3f colour=%.3f "
+        "memimg=%.3f output_alloc=%.3f copy=%.3f adapt=%.3f colour=%.3f nr=%.3f "
         "total=%.3f",
         inputIoMs, openMs, mUnpack, mProcess, mMemImg, mAllocate, mCopy,
-        mAdapt, mColour,
+        mAdapt, mColour, mNoise,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - decodeStartedAt).count());
 #endif

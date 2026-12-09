@@ -29,6 +29,14 @@ object RawUnpack {
     /** Release a buffer from [alloc]; it must not be used afterwards. */
     fun free(buf: ByteBuffer) = nativeFree(buf)
 
+    /**
+     * In place on a decoded linear RGB float image ([rgb] direct, w*h*3 floats): multiply by
+     * [gain], then the decoder's wavelet noise reduction ([luma], [chroma] 0..100).
+     */
+    fun developBase(rgb: ByteBuffer, width: Int, height: Int, gain: Float, luma: Float, chroma: Float): Boolean =
+        nativeDevelopBase(rgb, width, height, gain, luma, chroma)
+
+    private external fun nativeDevelopBase(rgb: ByteBuffer, width: Int, height: Int, gain: Float, luma: Float, chroma: Float): Boolean
     private external fun nativeAlloc(bytes: Long): ByteBuffer?
     private external fun nativeFree(buf: ByteBuffer)
     private external fun nativeUnpackRaw10(src: ByteBuffer, rowStride: Int, width: Int, height: Int, dst: ByteBuffer): Boolean
