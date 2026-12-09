@@ -131,6 +131,21 @@ class CameraRawController(private val context: Context) {
     @Volatile private var noiseCalibration = NoiseCalibration.NONE
     /** The HR capture in flight: aborts it (no preview restart) when the camera closes. */
     private var hiResAbort: (() -> Unit)? = null
+    /**
+     * Zero shutter lag: the viewfinder streams RAW too, and the newest [ZSL_FRAMES] frames wait
+     * here (oldest first, camera thread) with their results, so a shot uses frames taken before
+     * the press. A shot that needs other frames (darkened for highlights, bracket, HR) pauses
+     * the stream ([zslPaused]) until it is done.
+     */
+    private val ring = ArrayDeque<Image>()
+    private val ringResults = LinkedHashMap<Long, CaptureResult>()
+    private var zslPaused = false
+    private val ringListener = ImageReader.OnImageAvailableListener { r ->
+        val img = r.acquireNextImage() ?: return@OnImageAvailableListener
+        if (zslPaused) { img.close(); return@OnImageAvailableListener }
+        ring.addLast(img)
+        while (ring.size > ZSL_FRAMES) ring.removeFirst().close()
+    }
     /** Hidden physical lens id -> the logical camera that opens it (from [rawLenses]). */
     private val lensParents = HashMap<String, String>()
     private var settings = ManualSettings()
@@ -303,7 +318,10 @@ class CameraRawController(private val context: Context) {
             previewSurface = Surface(texture)
             rawMinFrameNs = map.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, raw)
             // Room for a whole burst: the frames stay open until they are merged.
-            rawReader = ImageReader.newInstance(raw.width, raw.height, ImageFormat.RAW_SENSOR, MAX_BURST + 1)
+            // Room for a whole burst plus the few streamed frames still in flight when it starts.
+            rawReader = ImageReader.newInstance(raw.width, raw.height, ImageFormat.RAW_SENSOR, MAX_BURST + 5).apply {
+                setOnImageAvailableListener(ringListener, handler)
+            }
             yuvReader = ImageReader.newInstance(yuv.width, yuv.height, ImageFormat.YUV_420_888, 2).apply {
                 setOnImageAvailableListener({ r ->
                     r.acquireLatestImage()?.use { updateHistogram(it); frame++ }
@@ -529,11 +547,22 @@ class CameraRawController(private val context: Context) {
             val b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
             b.addTarget(previewSurface!!)
             b.addTarget(yuvReader!!.surface)
+            val withRaw = !zslPaused && rawReader != null
+            if (withRaw) {
+                b.addTarget(rawReader!!.surface)
+                // As the still request: the shading map goes into the DNG, the RAW stays unfixed.
+                b.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE, CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON)
+                b.set(CaptureRequest.HOT_PIXEL_MODE, CaptureRequest.HOT_PIXEL_MODE_OFF)
+            }
             b.applySettings()
             if (lookId != null) b.flatTonemap()
             s.setRepeatingRequest(b.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureCompleted(cs: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) {
                     lastResult = result
+                    if (withRaw) resultFor(result).let { lens ->
+                        lens.get(CaptureResult.SENSOR_TIMESTAMP)?.let { ringResults[it] = lens }
+                        while (ringResults.size > 4 * ZSL_FRAMES) ringResults.remove(ringResults.keys.first())
+                    }
                     readFaces(result)
                     val lens = resultFor(result)
                     // The tapped box shows "focusing" until single AF settles.
@@ -632,37 +661,152 @@ class CameraRawController(private val context: Context) {
         val max = if (hr != null) MAX_HR_BURST else MAX_BURST
         val n = frames.coerceIn(1, max)
         shotFrames.value = n
+        val autoMax = if (burstFrames == BURST_AUTO) max else n
+        var clipped: Float? = null
+        if (hr == null) {
+            // The newest streamed frame meters the highlights at once (no probe frame to wait for).
+            val white = c.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL) ?: 1023
+            clipped = ring.lastOrNull()?.let { rawClippedFraction(it, white) }
+            val needsOther = (bracketed && n >= 3) || (protectHighlights && highlightProtectionEv(clipped ?: 0f, n) > 0.0)
+            if (clipped != null && !needsOther) takeFromRing(n)?.let {
+                val ageMs = (android.os.SystemClock.elapsedRealtimeNanos() - it.last().first.timestamp) / 1_000_000
+                android.util.Log.i("SpektraCam", "zsl shot frames=$n newestAgeMs=$ageMs clipped=$clipped")
+                shootFromRing(c, it); return
+            }
+            android.util.Log.i("SpektraCam", "zsl skipped frames=$n ring=${ring.size} clipped=$clipped other=$needsOther")
+        }
+        pauseZsl()
         if (n > 1 || hr != null) {
-            captureBurst(d, s, c, reader, stillRequest(d, c, reader.surface, preview), n, hr, if (burstFrames == BURST_AUTO) max else n)
+            captureBurst(d, s, c, reader, stillRequest(d, c, reader.surface, preview), n, hr, autoMax, clipped)
             return
         }
         val b = stillRequest(d, c, reader.surface, preview)
-        var image: Image? = null
+        // Keyed by timestamp: a frame streamed before the pause may still arrive first.
+        val images = HashMap<Long, Image>()
         var result: CaptureResult? = null
         fun finishIfReady() {
-            val img = image ?: return
             val res = result ?: return
-            image = null
+            val img = images.remove(res.get(CaptureResult.SENSOR_TIMESTAMP)) ?: return
+            images.values.forEach { it.close() }
+            images.clear()
             try {
                 published(newDng(c, res).use { dng -> saveDng(distortion, noiseCalibration) { dng.writeImage(it, img) } })
             } catch (t: Throwable) {
                 error.value = "save: ${t.message}"
             } finally {
                 img.close()
-                busy.value = false
+                idle()
             }
         }
-        reader.setOnImageAvailableListener({ r -> image = r.acquireNextImage(); finishIfReady() }, handler)
+        reader.setOnImageAvailableListener({ r -> r.acquireNextImage()?.let { images[it.timestamp] = it }; finishIfReady() }, handler)
         runCatching {
             s.capture(b.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureCompleted(cs: CameraCaptureSession, r: CaptureRequest, res: TotalCaptureResult) {
                     result = resultFor(res); finishIfReady()
                 }
                 override fun onCaptureFailed(cs: CameraCaptureSession, r: CaptureRequest, f: android.hardware.camera2.CaptureFailure) {
-                    busy.value = false; error.value = "capture failed"
+                    idle(); error.value = "capture failed"
                 }
             }, handler)
-        }.onFailure { busy.value = false; error.value = it.message }
+        }.onFailure { idle(); error.value = it.message }
+    }
+
+    /** The newest [n] streamed frames with their results (removed from the ring), or null if fewer. */
+    private fun takeFromRing(n: Int): List<Pair<Image, CaptureResult>>? {
+        val ready = ring.filter { ringResults.containsKey(it.timestamp) }
+        if (ready.size < n) return null
+        val picked = ready.takeLast(n)
+        ring.removeAll(picked)
+        return picked.map { it to ringResults.getValue(it.timestamp) }
+    }
+
+    private fun flushRing() {
+        ring.forEach { runCatching { it.close() } }
+        ring.clear()
+        ringResults.clear()
+    }
+
+    /** RAW leaves the viewfinder stream until [idle]: the shot's own frames come through the reader. */
+    private fun pauseZsl() {
+        if (zslPaused) return
+        zslPaused = true
+        flushRing()
+        repeat()
+    }
+
+    /** The shot is done: ready for the next, the RAW stream back on. */
+    private fun idle() {
+        busy.value = false
+        handler.post {
+            if (!zslPaused || busy.value) return@post  // a newer shot resumes it when it is done
+            zslPaused = false
+            flushRing()
+            rawReader?.setOnImageAvailableListener(ringListener, handler)
+            repeat()
+        }
+    }
+
+    /** Save streamed [frames] (taken before the press): one as is, more merged like a burst. */
+    private fun shootFromRing(c: CameraCharacteristics, frames: List<Pair<Image, CaptureResult>>) {
+        underexposeEv.value = 0f
+        overexposeEv.value = 0f
+        if (frames.size == 1) {
+            val (img, res) = frames[0]
+            try {
+                published(newDng(c, res).use { dng -> saveDng(distortion, noiseCalibration) { dng.writeImage(it, img) } })
+            } catch (t: Throwable) {
+                error.value = "save: ${t.message}"
+            } finally {
+                img.close()
+                idle()
+            }
+            return
+        }
+        val w = frames[0].first.width
+        val h = frames[0].first.height
+        // Copied out so the reader's buffers go straight back to the stream.
+        val bufs = ArrayList<ByteBuffer>(frames.size)
+        try {
+            for ((img, _) in frames) {
+                val buf = RawUnpack.alloc(w.toLong() * h * 2) ?: error("out of memory")
+                bufs.add(buf)
+                val p = img.planes[0]
+                val src = p.buffer.duplicate()
+                for (y in 0 until h) {
+                    src.limit(y * p.rowStride + w * 2)
+                    src.position(y * p.rowStride)
+                    buf.put(src)
+                }
+                buf.rewind()
+            }
+        } catch (t: Throwable) {
+            bufs.forEach { RawUnpack.free(it) }
+            error.value = "burst: ${t.message}"
+            idle()
+            return
+        } finally {
+            frames.forEach { it.first.close() }
+        }
+        val results = frames.map { it.second }
+        val newest = results.last()
+        val metered = (newest.get(CaptureResult.SENSOR_SENSITIVITY) ?: 100).toDouble() * (newest.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 1L)
+        val warp = distortion
+        merging.value = true
+        mergeExecutor.execute {
+            var freed = false
+            try {
+                published(mergeAndSave(c, bufs, IntArray(bufs.size) { w * 2 }, w, h, results, metered, warp = warp) {
+                    bufs.forEach { RawUnpack.free(it) }
+                    freed = true
+                })
+            } catch (t: Throwable) {
+                error.value = "merge: ${t.message}"
+            } finally {
+                if (!freed) bufs.forEach { RawUnpack.free(it) }
+                merging.value = false
+                idle()
+            }
+        }
     }
 
     /**
@@ -677,6 +821,8 @@ class CameraRawController(private val context: Context) {
         /** Shoot the frames in this full-resolution mode (the metering probe stays binned). */
         hr: HiResMode? = null,
         autoMax: Int = frames,
+        /** Clipped share already metered on a streamed frame: no probe frame then. */
+        clipped: Float? = null,
     ) {
         var n = frames
         val now = live.value
@@ -737,6 +883,10 @@ class CameraRawController(private val context: Context) {
             shoot(plan(0f))
             return
         }
+        if (hr == null && clipped != null) {
+            shoot(plan(clipped))
+            return
+        }
         // The viewfinder session holds a lone RAW for ~2-3 s; the HR session returns one in ~150 ms, so meter there.
         if (hr != null) {
             fireHiRes(d, hr, emptyList(), focus, metered, probe = iso0 to exposure0, plan = ::plan)
@@ -754,10 +904,10 @@ class CameraRawController(private val context: Context) {
             s.capture(b.build(), object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureFailed(cs: CameraCaptureSession, r: CaptureRequest, f: android.hardware.camera2.CaptureFailure) {
                     reader.setOnImageAvailableListener(null, null)
-                    busy.value = false; error.value = "capture failed"
+                    idle(); error.value = "capture failed"
                 }
             }, handler)
-        }.onFailure { reader.setOnImageAvailableListener(null, null); busy.value = false; error.value = it.message }
+        }.onFailure { reader.setOnImageAvailableListener(null, null); idle(); error.value = it.message }
     }
 
     /**
@@ -807,23 +957,25 @@ class CameraRawController(private val context: Context) {
     private fun fireBurst(s: CameraCaptureSession, c: CameraCharacteristics, reader: ImageReader, requests: List<CaptureRequest>, metered: Double) {
         val n = requests.size
         val warp = distortion
-        val images = ArrayList<Image>(n)
+        // Keyed by timestamp: a frame streamed before the pause may still arrive among them.
+        val images = HashMap<Long, Image>()
         val results = HashMap<Long, CaptureResult>()
         var failed = false
         fun abort(message: String) {
             if (failed) return
             failed = true
-            images.forEach { it.close() }
+            images.values.forEach { it.close() }
             images.clear()
-            busy.value = false
+            idle()
             error.value = message
         }
         fun finishIfReady() {
-            if (failed || images.size < n || results.size < n) return
+            if (failed || results.size < n || !results.keys.all { it in images }) return
             reader.setOnImageAvailableListener(null, null)
-            val frames = images.toList()
-            val byTime = frames.map { results[it.timestamp] }
-            if (byTime.any { it == null }) { abort("burst: unmatched frames"); return }
+            val order = results.keys.sorted()
+            val frames = order.map { images.remove(it)!! }
+            val byTime = order.map { results[it] }
+            images.values.forEach { it.close() }
             images.clear()
             merging.value = true
             mergeHolds[reader] = false
@@ -840,13 +992,13 @@ class CameraRawController(private val context: Context) {
                     // The camera closed meanwhile: its reader waited for this merge.
                     if (mergeHolds.remove(reader) == true) reader.close()
                     merging.value = false
-                    busy.value = false
+                    idle()
                 }
             }
         }
         reader.setOnImageAvailableListener({ r ->
             val img = r.acquireNextImage() ?: return@setOnImageAvailableListener
-            if (failed) img.close() else { images.add(img); finishIfReady() }
+            if (failed) img.close() else { images[img.timestamp] = img; finishIfReady() }
         }, handler)
         runCatching {
             s.captureBurst(requests, object : CameraCaptureSession.CaptureCallback() {
@@ -1035,7 +1187,7 @@ class CameraRawController(private val context: Context) {
             frames.forEach { RawUnpack.free(it) }
             frames.clear()
             finish(restart)
-            busy.value = false
+            idle()
             if (message != null) error.value = message
         }
         hiResAbort = { abort(null, restart = false) }
@@ -1054,7 +1206,7 @@ class CameraRawController(private val context: Context) {
                 } finally {
                     frames.forEach { RawUnpack.free(it) }
                     merging.value = false
-                    busy.value = false
+                    idle()
                 }
             }
         }
@@ -1330,6 +1482,8 @@ class CameraRawController(private val context: Context) {
 
     private fun closeInternal() {
         hiResAbort?.invoke()
+        flushRing()
+        zslPaused = false  // the next session streams again
         runCatching { session?.close() }
         runCatching { device?.close() }
         rawReader?.let { r ->
@@ -1357,6 +1511,8 @@ class CameraRawController(private val context: Context) {
         const val MAX_BURST = 12
         /** Most full-resolution frames per shot: each is ~100 MB of native memory until merged. */
         const val MAX_HR_BURST = 6
+        /** Streamed RAW frames kept for zero shutter lag (~25 MB each at 12.5 MP). */
+        const val ZSL_FRAMES = 8
         /** [burstFrames] value: choose the count from the light. */
         const val BURST_AUTO = 0
         private val SRGB_DECODE = FloatArray(256) {
